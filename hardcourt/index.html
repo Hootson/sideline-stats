@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080a0b"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Hardcourt"><link rel="manifest" href="./manifest.webmanifest?v=ui53"><title>Bleacher Butt Stats — Hardcourt</title><link rel="stylesheet" href="./styles.css?v=20261201-regular-ipad-dash"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080a0b"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Hardcourt"><link rel="manifest" href="./manifest.webmanifest?v=ui53"><title>Bleacher Butt Stats — Hardcourt</title><link rel="stylesheet" href="./styles.css?v=20261201-finalized-dashboard-nav"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style id="ui53-court-art">
 /* UI43 — device-specific finished court artwork + dynamic offense overlay */
 body.game-active #gameView{inset:80px 0 0 0!important;background:#020405!important}
@@ -1085,23 +1085,7 @@ body:not(.game-active) .team-menu-trigger{display:none!important}
 .analytics-empty{grid-column:1/-1;display:grid;place-items:center;gap:5px;min-height:150px;padding:24px;text-align:center;background:#0c110f;border:1px dashed #3a4841;border-radius:14px;color:#c5cec9}.analytics-empty>span{font-size:35px;color:var(--accent)}.analytics-empty small{color:#909b95}
 @media(max-width:699px){.analytics-detail-shell{margin-left:0;margin-right:0;padding:11px;border-radius:14px}.analytics-detail-heading h3{font-size:20px}.analytics-detail-heading>span{display:none}.analytics-detail-tabs{gap:4px}.analytics-detail-tabs button{font-size:11px;padding:6px 3px}.analytics-hero,.analytics-section-intro{padding:13px;gap:10px}.analytics-hero>span,.analytics-section-intro>span{flex-basis:42px;height:42px;font-size:22px}.analytics-hero b,.analytics-section-intro b{font-size:17px}.analytics-hero p,.analytics-section-intro p{font-size:12px}.analytics-ring{flex-basis:58px!important;width:58px;height:58px!important}.analytics-kpis{grid-template-columns:repeat(2,1fr)}.lineup-card-grid,.impact-grid{grid-template-columns:1fr}.lineup-five span{width:38px;height:38px}}
 </style></head><body><div id="app">
-<section id="viewerView" class="viewer-view hidden"></section>
-<section id="hcRegularDashboard" class="hidden hc-regular-dashboard" aria-label="Regular Hardcourt statkeeper">
-  <div class="hc-regular-inner">
-    <img src="./hardcourt-header-arena-ui71.jpg" alt="Bleacher Butt Stats — Hardcourt Edition" class="hc-regular-image">
-    <div class="hc-regular-kicker">REGULAR STATKEEPER · THIS IPAD</div>
-    <h1 id="hcRegularTeamName">Your Basketball Team</h1>
-    <p id="hcRegularParentName">Loading your connection…</p>
-    <div class="hc-regular-game">
-      <h2>Assigned Game</h2>
-      <p id="hcRegularGameStatus" role="status">Checking your assigned games…</p>
-      <button id="hcRegularKeepStats" class="hc-btn hc-btn-primary hidden" type="button">🏀 Keep Stats</button>
-      <button id="hcRegularRefresh" class="hc-btn hc-btn-ghost" type="button">Refresh Assigned Game</button>
-    </div>
-    <p class="hc-regular-note">When your team manager assigns a new game, open Hardcourt from this iPad's Home Screen. You won't need a new link or a login.</p>
-    <button id="hcRegularDisconnect" type="button" class="hc-btn hc-btn-ghost">Disconnect This iPad</button>
-  </div>
-</section><section id="setup" class="setup hc-admin-root">
+<section id="viewerView" class="viewer-view hidden"></section><section id="setup" class="setup hc-admin-root">
   <header class="hc-admin-header">
     <img src="./hardcourt-header-arena-ui71.jpg" alt="Bleacher Butt Stats — Hardcourt Edition">
     <button id="accountBtn" type="button" class="hc-header-btn hc-header-account">☁ Account</button>
@@ -1118,7 +1102,6 @@ body:not(.game-active) .team-menu-trigger{display:none!important}
           <div class="hc-cloud-buttons">
             <button id="shareTeamBtn" type="button" class="hc-btn hc-btn-ghost">Invite Parents</button>
             <button id="helperBtn" type="button" class="hc-btn hc-btn-ghost">Invite Statkeeper</button>
-            <button id="hcRegularConnect" type="button" class="hc-btn hc-btn-ghost">Connect Regular Statkeeper iPad</button>
           </div>
         </div>
       </article>
@@ -1140,7 +1123,6 @@ body:not(.game-active) .team-menu-trigger{display:none!important}
         <h2>Games</h2>
         <p>Create or open your game. If someone else needs to keep stats, invite them later from Team &amp; Sharing inside the game.</p>
         <button id="hcStartNewGameAfterFinal" class="hc-btn hc-btn-primary hc-next hidden" type="button">+ Start New Game</button>
-        <button id="hcManageRegularStatkeepers" type="button" class="hc-btn hc-btn-ghost">👥 Manage Regular Statkeepers / Assign This Game</button>
       </article>
       <article class="hc-admin-card hc-game-setup">
         <h2>Game Setup</h2>
@@ -1248,4 +1230,4 @@ body:not(.game-active) .team-menu-trigger{display:none!important}
 <section id="playerView" class="view hidden content"><div class="product-header"></div><button class="hc-return-dashboard" type="button" data-hc-return-dashboard>← Team Dashboard</button><button id="backStats" class="back-btn">← Back to Stats</button><div id="playerDetail"></div><div id="playerCourt" class="analytics-court player-court"></div></section>
 <section id="analyticsView" class="view hidden content"><div class="product-header"></div><button class="hc-return-dashboard" type="button" data-hc-return-dashboard>← Team Dashboard</button><h2>Analytics</h2><article class="shooting-card"><div class="shooting-head"><h3>Shooting</h3><div class="shot-filters"><label>Player<select id="shotPlayerFilter"></select></label><label>Time<select id="shotTimeFilter"><option value="game">Full Game</option><option value="first">1st Half</option><option value="second">2nd Half</option></select></label><label>Period<select id="shotPeriodFilter"><option value="all">All</option></select></label><label>Shot<select id="shotTypeFilter"><option value="all">All Shots</option><option value="2">2PT</option><option value="3">3PT</option></select></label></div></div><div id="chartMode" class="seg chart-mode"><button data-chart="shots" class="active">Shots</button><button data-chart="heat">Heat Map</button><button data-chart="both">Both</button></div><p id="shootingSummary"></p><div id="analyticsCourt" class="analytics-court"></div><div class="heat-legend"><span>Cold</span><i></i><span>Hot</span><span class="dot-legend">● Make &nbsp; ● Miss</span></div><h3>By Zone</h3><div id="zoneTable" class="zone-table"></div></article><section class="analytics-detail-shell"><div class="analytics-detail-heading"><div><small>TEAM INSIGHTS</small><h3>Beyond the Shot Chart</h3></div><span>Visual analysis</span></div><div id="analyticsDetailTabs" class="analytics-detail-tabs"><button type="button" class="active" data-analytics-detail="fast">⚡ Fast Break</button><button type="button" data-analytics-detail="lineups">⑤ Lineups</button><button type="button" data-analytics-detail="impact">↕ Player Impact</button></div><div id="analyticsDetailContent"></div></section></section>
 <nav><button data-tab="roster"><span class="nav-icon">👥</span><span>Roster</span></button><button class="active" data-tab="game"><span class="nav-icon">🏀</span><span>Game</span></button><button data-tab="time"><span class="nav-icon">✅</span><span>Playing Time</span></button><button data-tab="stats"><span class="nav-icon">📊</span><span>Stats</span></button><button data-tab="analytics"><span class="nav-icon">📈</span><span>Analytics</span></button></nav></section>
-<div id="modal" class="modal hidden"><div class="modal-card"><h2 id="modalTitle"></h2><div id="modalBody"></div><button id="modalClose">Cancel</button></div></div></div><script type="module" src="./app.js?v=20261201-regular-statkeeper-ipad"></script></body></html>
+<div id="modal" class="modal hidden"><div class="modal-card"><h2 id="modalTitle"></h2><div id="modalBody"></div><button id="modalClose">Cancel</button></div></div></div><script type="module" src="./app.js?v=20261202-account-statkeeper-rollback"></script></body></html>
