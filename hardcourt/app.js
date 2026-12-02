@@ -451,7 +451,9 @@ function applyProfileToSetup(){
   }
   $("oppName").value=state.opp||"";
   const startButton=$("startGame");
-  if(startButton&&!startButton.disabled)startButton.textContent=state.cloudGameId&&state.gameStartedAt?"Continue Saved Game":"Create & Open Game";
+  if(startButton&&!startButton.disabled)startButton.textContent=state.gameFinalized?
+    "Finalized — Start New Game":state.cloudGameId&&state.gameStartedAt?"Continue Saved Game":"Create & Open Game";
+  $("hcStartNewGameAfterFinal")?.classList.toggle("hidden",!state.gameFinalized);
   $("gameType").value=state.gameType||"regular";
   if($("hcGameDate"))$("hcGameDate").value=state.gameDate||"";
   if($("hcGameLocation"))$("hcGameLocation").value=state.gameLocation||"home";
@@ -469,6 +471,18 @@ function setupRoster(){
 }
 
 // Gridiron-style administrative navigation; the basketball game screen stays independent.
+function returnToTeamDashboard(page="games"){
+  // Returning to the dashboard must not clear the current game or its stats.
+  if(state.running)stopClock();
+  archiveGame();
+  closeModal();
+  $("shell").classList.add("hidden");
+  $("setup").classList.remove("hidden");
+  document.body.classList.remove("game-active","needs-portrait","needs-landscape");
+  applyProfileToSetup();
+  showAdminPage(page);
+  save(true);
+}
 function showAdminPage(page="roster"){
   if($("setup")?.classList.contains("hidden"))return;
   const isInfo=!["roster","games"].includes(page);
@@ -999,8 +1013,11 @@ $("timeScope").onclick=e=>{const b=e.target.closest("[data-time-scope]");if(!b)r
 $("statsScope").onclick=e=>{const b=e.target.closest("[data-scope]");if(!b)return;state.historyPreview=null;state.statsScope=b.dataset.scope;document.querySelectorAll("#statsScope button").forEach(x=>x.classList.toggle("active",x===b));render()};
 function applyDirection(){document.querySelector(".half.left").classList.toggle("offense",!state.offenseRight);document.querySelector(".half.right").classList.toggle("offense",state.offenseRight);$("teamControls")?.classList.toggle("controls-right",!state.offenseRight);$("opponentQuick")?.classList.toggle("opponent-right",!state.offenseRight);$("fastWrap")?.classList.toggle("fast-left",!state.offenseRight);$("offenseHint")?.classList.toggle("hint-left",!state.offenseRight);if($("offenseHint"))$("offenseHint").innerHTML=state.offenseRight?"OFFENSE →<small>TAP COURT<br>FOR SHOT</small>":"← OFFENSE<small>TAP COURT<br>FOR SHOT</small>";document.body.classList.toggle("offense-left",!state.offenseRight);document.body.classList.toggle("offense-right",state.offenseRight)}
 function resetGameViewport(){if(!matchMedia("(max-width:899px)").matches)return;const meta=document.querySelector('meta[name="viewport"]');if(!meta)return;const normal="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=yes";meta.setAttribute("content","width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover");document.documentElement.style.zoom="1";window.scrollTo(0,0);document.body.scrollLeft=0;document.body.scrollTop=0;requestAnimationFrame(()=>window.scrollTo(0,0));setTimeout(()=>{meta.setAttribute("content",normal);document.documentElement.style.zoom="";window.scrollTo(0,0)},350)}
-function showView(id,tab){if(id==="gameView"&&state.gameFinalized){id="statsView";tab="stats"}document.querySelectorAll(".view").forEach(v=>v.classList.add("hidden"));$(id).classList.remove("hidden");if(tab){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===tab))}const phone=matchMedia("(max-width:899px)").matches;document.body.classList.toggle("needs-portrait",phone&&id!=="gameView");document.body.classList.toggle("needs-landscape",phone&&id==="gameView");document.body.classList.toggle("game-active",id==="gameView");if(id==="gameView")resetGameViewport();render()}
+function showView(id,tab){if(id==="gameView"&&state.gameFinalized){returnToTeamDashboard("games");return}document.querySelectorAll(".view").forEach(v=>v.classList.add("hidden"));$(id).classList.remove("hidden");if(tab){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===tab))}const phone=matchMedia("(max-width:899px)").matches;document.body.classList.toggle("needs-portrait",phone&&id!=="gameView");document.body.classList.toggle("needs-landscape",phone&&id==="gameView");document.body.classList.toggle("game-active",id==="gameView");if(id==="gameView")resetGameViewport();render()}
 document.querySelectorAll("nav [data-tab]").forEach(b=>b.onclick=()=>showView({roster:"rosterView",game:"gameView",time:"timeView",stats:"statsView",analytics:"analyticsView"}[b.dataset.tab],b.dataset.tab));
+document.querySelectorAll("[data-hc-return-dashboard]").forEach(b=>
+  b.addEventListener("click",()=>returnToTeamDashboard("games")));
+$("hcStartNewGameAfterFinal")?.addEventListener("click",()=>newGame());
 function populateShotFilters(){const s=$("shotPlayerFilter");s.innerHTML='<option value="team">Whole Team</option>'+roster.map(p=>'<option value="'+p.id+'">#'+p.num+" "+p.name+"</option>").join("");const per=$("shotPeriodFilter"),prefix=state.periods===2?"H":"Q";per.innerHTML='<option value="all">All</option>'+Array.from({length:state.periods||4},(_,i)=>'<option value="'+(i+1)+'">'+prefix+(i+1)+"</option>").join("");["shotPlayerFilter","shotTimeFilter","shotPeriodFilter","shotTypeFilter"].forEach(id=>$(id).onchange=renderShotAnalytics)}
 function shotZone(e){let x=e.payload.x,y=e.payload.y;if(e.payload.rimZone)return e.payload.rimZone==="left_finish"?"Left Finish":e.payload.rimZone==="right_finish"?"Right Finish":"Center Rim";const bx=x>.5?1:0,dx=Math.abs(x-bx),dy=y-.5;if(!e.payload.three){if(dx<.28&&Math.abs(dy)<.22)return dy<-.07?"Left Paint":dy>.07?"Right Paint":"Center Paint";if(Math.abs(dy)>.25)return dy<0?"Left Baseline":"Right Baseline";return dy<-.08?"Left Wing Mid":dy>.08?"Right Wing Mid":"Top Midrange"}if(Math.abs(dy)>.36)return dy<0?"Left Corner 3":"Right Corner 3";return dy<-.13?"Left Wing 3":dy>.13?"Right Wing 3":"Top 3"}
 function filteredShots(){let a=scopeEvents().filter(e=>e.type==="shot"),pf=$("shotPlayerFilter")?.value||"team",tf=$("shotTimeFilter")?.value||"game",per=$("shotPeriodFilter")?.value||"all",sf=$("shotTypeFilter")?.value||"all";if(pf!=="team")a=a.filter(e=>e.payload.playerId===pf);if(tf!=="game"){const half=state.periods===2?1:2;a=a.filter(e=>tf==="first"?e.period<=half:e.period>half)}if(per!=="all")a=a.filter(e=>String(e.period)===per);if(sf!=="all")a=a.filter(e=>sf==="3"?e.payload.three:!e.payload.three);return a}
@@ -1079,9 +1096,12 @@ async function finalizeCurrentHardcourtGame(){
       if(cloudChannel){SB.removeChannel(cloudChannel);cloudChannel=null;}
       save(true);
       closeModal();
-      showView("statsView","stats");
+      returnToTeamDashboard("games");
       openModal("Game Finalized",
-        "<p>This game has been finalized and locked. Its statistics remain available through Saved Games → View Stats.</p><p>Use Team &amp; Sharing → New Game for the next matchup.</p>");
+        '<p>This game has been finalized and locked. Its statistics are available in Saved Games → View Stats.</p>'+
+        '<p>You are back on the team Games dashboard and can start the next game whenever you are ready.</p>'+
+        '<button id="hcFinalizedNewGame" type="button" class="primary">Start New Game</button>');
+      $("hcFinalizedNewGame").onclick=()=>{closeModal();newGame()};
     }catch(e){
       status.textContent=String(e?.message||e)+" Your game was not finalized and its local stats remain saved.";
       btn.disabled=false;
