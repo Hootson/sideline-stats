@@ -107,34 +107,62 @@ async function inviteHelper(){
   if(!cloudUser)return openAccount();
   if(state.helperMode){openModal("Game access","Only the team owner can invite another statkeeper.");return}
   if(!state.cloudGameId){
-    openModal("Create a Game First","<p>Go to Game Setup and tap <b>Create & Open Game</b>. You can invite a statkeeper from the game’s <b>Team & Sharing</b> menu afterward.</p>");
+    openModal("Create a Game First","<p>Open a game first, then invite someone from Team &amp; Sharing. The game can already be underway.</p>");
+    return;
+  }
+  if(state.gameFinalized){
+    openModal("Game Finalized","<p>This game is finalized. Start a new game before inviting a statkeeper.</p>");
     return;
   }
   openModal("Invite Game Statkeeper",
-    '<p>Send an email-locked link for <b>'+esc(state.team)+'</b> vs <b>'+esc(state.opp||"Opponent")+'</b>. The recipient signs in with their own email and can record this game, not manage your team.</p>'+
-    '<label>Substitute’s email<input id="helperEmail" type="email" autocomplete="email" placeholder="statkeeper@example.com"></label>'+
-    '<button id="createHelperLink" class="primary">Generate Secure Invitation</button><div id="helperResult"></div>');
+    '<p>Share a one-tap link for <b>'+esc(state.team)+' vs '+esc(state.opp||"Opponent")+'</b>. The recipient opens Hardcourt directly from your text, without creating an account or entering a password.</p>'+
+    '<p>This link grants statkeeping access to this game only and expires after 48 hours. Send it only to the person you trust to record the game.</p>'+
+    '<button id="createHelperLink" class="primary" type="button">Create One-Tap Statkeeper Link</button><div id="helperResult"></div>');
   $("createHelperLink").onclick=async()=>{
-    const email=$("helperEmail").value.trim().toLowerCase();
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){$("helperResult").textContent="Enter the substitute’s actual email address.";return}
-    $("createHelperLink").disabled=true;
-    const {data,error}=await SB.rpc("create_game_statkeeper_invite",{
-      p_game_id:state.cloudGameId,p_email:email,p_expires_days:3
-    });
-    $("createHelperLink").disabled=false;
-    if(error){$("helperResult").textContent=error.message;return}
-    const row=Array.isArray(data)?data[0]:data;
-    if(!row?.token){$("helperResult").textContent="Invitation could not be generated. Please retry.";return}
-    const url=location.origin+location.pathname+"?gameStatkeeperInvite="+encodeURIComponent(row.token);
-    $("helperResult").innerHTML='<p>Send this link to <b>'+esc(email)+'</b>. It is single-recipient and expires after three days.</p>'+
-      '<input id="helperLink" readonly><button id="copyHelperLink" class="choice">Copy Invitation Link</button>';
-    $("helperLink").value=url;
-    $("copyHelperLink").onclick=async()=>{
-      try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(url);
-        else{$("helperLink").select();document.execCommand("copy");}
-        $("copyHelperLink").textContent="Copied";
-      }catch(_){$("helperLink").select();$("copyHelperLink").textContent="Select and copy the link above";}
-    };
+    const btn=$("createHelperLink");btn.disabled=true;btn.textContent="Creating secure link…";
+    try{
+      // Existing scoped, expiring quick-link RPC. No recipient email needed.
+      const {data,error}=await SB.rpc("create_game_statkeeper_quick_invite",{
+        p_game_id:state.cloudGameId,p_expires_hours:48
+      });
+      if(error)throw error;
+      const row=Array.isArray(data)?data[0]:data;
+      if(!row?.token)throw Error("The statkeeper link was not created.");
+      const url=new URL(location.pathname,location.origin);
+      url.searchParams.set("gameStatkeeperInvite",row.token);
+      url.searchParams.set("quick","1");
+      const shareUrl=url.toString();
+      $("helperResult").innerHTML=
+        '<p><b>Link ready.</b> Send this to your statkeeper. It opens this game, without manual sign-in, and expires in 48 hours.</p>'+
+        '<input id="helperLink" readonly aria-label="Statkeeper invitation link">'+
+        '<button id="shareHelperLink" type="button" class="primary">Text / Share Link</button>'+
+        '<button id="copyHelperLink" type="button" class="choice">Copy Link</button>';
+      $("helperLink").value=shareUrl;
+      $("shareHelperLink").onclick=async()=>{
+        if(navigator.share){
+          try{await navigator.share({title:"Hardcourt Statkeeper",
+            text:"Help keep stats for "+state.team+" vs "+(state.opp||"Opponent"),
+            url:shareUrl});return}
+          catch(e){if(e?.name==="AbortError")return}
+        }
+        try{
+          await navigator.clipboard.writeText(shareUrl);
+          $("shareHelperLink").textContent="Link Copied — Paste into Text";
+        }catch(_){
+          $("helperLink").select();$("shareHelperLink").textContent="Select and Copy Link";
+        }
+      };
+      $("copyHelperLink").onclick=async()=>{
+        try{
+          if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(shareUrl);
+          else{$("helperLink").select();document.execCommand("copy")}
+          $("copyHelperLink").textContent="Copied";
+        }catch(_){$("helperLink").select();$("copyHelperLink").textContent="Select and Copy Link";}
+      };
+      btn.classList.add("hidden");
+    }catch(e){
+      $("helperResult").textContent=e?.message||"Could not create the statkeeper link.";
+    }finally{btn.disabled=false;btn.textContent="Create One-Tap Statkeeper Link";}
   };
 }
 async function redeemInviteFromUrl(){
@@ -153,7 +181,7 @@ async function redeemInviteFromUrl(){
   const token=u.searchParams.get("gameStatkeeperInvite");
   if(!token)return false;
   const {data,error}=await SB.rpc("redeem_game_statkeeper_invite",{p_token:token});
-  if(error){openModal("Statkeeper Invitation Issue",'<p>'+esc(error.message)+'</p><p>Check that you signed in using the email address the invitation was sent to.</p>');return true;}
+  if(error){openModal("Statkeeper Invitation Issue",'<p>'+esc(error.message)+'</p><p>The link may be expired, already claimed on another device, or revoked by the team owner.</p>');return true;}
   const row=Array.isArray(data)?data[0]:data;
   if(!row?.game_id){openModal("Invitation Issue","The invitation did not include a game.");return true;}
   archiveGame(); // Leave any previous local game in its existing backup.
@@ -162,7 +190,7 @@ async function redeemInviteFromUrl(){
   state.events=[];state.minutes={};state.active=[];
   const opened=await openCloudGame(row.game_id,true);
   if(!opened)return true;
-  u.searchParams.delete("gameStatkeeperInvite");history.replaceState({},"",u);
+  u.searchParams.delete("gameStatkeeperInvite");u.searchParams.delete("quick");history.replaceState({},"",u);
   return true;
 }
 async function openCloudGame(gameId,helper=false){
@@ -1195,7 +1223,25 @@ async function initCloud(){
   const {data}=await SB.auth.getSession();cloudUser=data?.session?.user||null;
   updateCloudStatus();
   if(cloudUser){await bootstrapHardcourt();void syncCloudEvents();}
-  else if(new URL(location.href).searchParams.has("gameStatkeeperInvite"))openAccount();
+  else {
+    const query=new URL(location.href).searchParams;
+    if(query.has("gameStatkeeperInvite")&&query.get("quick")==="1"){
+      // A link opens the existing statkeeping app with a temporary,
+      // anonymous Supabase session. No account details or password required.
+      try{
+        const {data,error}=await SB.auth.signInAnonymously();
+        if(error)throw error;
+        cloudUser=data?.user||data?.session?.user||null;
+        if(!cloudUser)throw Error("The temporary statkeeper session could not be created.");
+        await bootstrapHardcourt();
+      }catch(e){
+        console.warn("Hardcourt one-tap invitation",e);
+        openModal("Statkeeper Invitation Issue",
+          "<p>Could not open the one-tap statkeeper session. No game statistics were changed.</p>"+
+          "<p>"+esc(e?.message||"Ask the team owner to check the invitation.")+"</p>");
+      }
+    }else if(query.has("gameStatkeeperInvite"))openAccount();
+  }
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
