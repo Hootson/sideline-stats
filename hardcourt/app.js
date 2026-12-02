@@ -373,8 +373,12 @@ async function openHardcourtSharedGame(){
     const g=data.game,t=data.team||{},config=g.hardcourt||{};
     const sameGame=state.gameId===g.id&&state.cloudGameId===g.id;
     if(!sameGame&&state.events?.some(e=>e.syncState!=="synced")){
-      if(!await syncCloudEvents()||state.events.some(e=>e.syncState!=="synced"))
-        throw Error("This iPad still has unsynced stats from its previous game. Reconnect and sync those before changing games.");
+      cloudLoading=false;
+      try{
+        await syncCloudEvents();
+        if(state.events.some(e=>e.syncState!=="synced"))
+          throw Error("This iPad still has unsynced stats from its previous game. Reconnect and sync those before changing games.");
+      }finally{cloudLoading=true}
     }
     if(!sameGame){
       archiveGame();
@@ -1141,7 +1145,7 @@ function colorIsLight(hex){
   const lum=(0.2126*r+0.7152*g+0.0722*b)/255;
   return lum>.64;
 }
-function startUI(){if(roster.length<5){$("setupError").textContent="Add five roster players before opening a game.";return}$("setup").classList.add("hidden");$("shell").classList.remove("hidden");document.body.classList.add("game-active");document.documentElement.style.setProperty("--primary",state.primary||"#111");document.documentElement.style.setProperty("--accent",state.accent||"#39a852");document.body.classList.toggle("accent-light",colorIsLight(state.accent||"#39a852"));$("homeLabel").textContent=state.team||"Our Team";if($("homeMeta"))$("homeMeta").textContent=[state.grade,state.division].filter(Boolean).join(" · ");$("awayLabel").textContent=state.opp||"Opponent";if($("awayMeta"))$("awayMeta").textContent=[state.grade,state.division].filter(Boolean).join(" · ")||"Opponent";$("homeLogo").innerHTML=imgOrInitial(state.teamLogo,state.team);$("awayLogo").innerHTML=imgOrInitial(state.oppLogo,state.opp);$("ourGroupLabel").textContent="OTHER STATS";if($("opponentGroupLabel"))$("opponentGroupLabel").textContent=(state.opp||"OPPONENT").toUpperCase()+" STATS";productHeaders();populateShotFilters();applyDirection();applyHelperMode();render()}
+function startUI(){if(roster.length<5){$("setupError").textContent="Add five roster players before opening a game.";return}$("hcRegularDashboard")?.classList.add("hidden");$("setup").classList.add("hidden");$("shell").classList.remove("hidden");document.body.classList.add("game-active");document.documentElement.style.setProperty("--primary",state.primary||"#111");document.documentElement.style.setProperty("--accent",state.accent||"#39a852");document.body.classList.toggle("accent-light",colorIsLight(state.accent||"#39a852"));$("homeLabel").textContent=state.team||"Our Team";if($("homeMeta"))$("homeMeta").textContent=[state.grade,state.division].filter(Boolean).join(" · ");$("awayLabel").textContent=state.opp||"Opponent";if($("awayMeta"))$("awayMeta").textContent=[state.grade,state.division].filter(Boolean).join(" · ")||"Opponent";$("homeLogo").innerHTML=imgOrInitial(state.teamLogo,state.team);$("awayLogo").innerHTML=imgOrInitial(state.oppLogo,state.opp);$("ourGroupLabel").textContent="OTHER STATS";if($("opponentGroupLabel"))$("opponentGroupLabel").textContent=(state.opp||"OPPONENT").toUpperCase()+" STATS";productHeaders();populateShotFilters();applyDirection();applyHelperMode();render()}
 // Existing game data stays saved; owners always land on the roster/setup dashboard.
 // Only an explicit Open Game action or redeemed statkeeper invite enters the statkeeping screen.
 function fmt(ms){let s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
