@@ -10,6 +10,7 @@ const hardcourtRecoveryLinkHasProof=(
   hardcourtRecoveryHash.get("type")==="recovery"&&hardcourtRecoveryHash.has("access_token")
 )||new URL(location.href).searchParams.has("code");
 let hardcourtPasswordRecoveryShown=false,hardcourtPasswordRecoveryVerified=false;
+const HARDCOURT_PENDING_GAME_INVITE="hardcourt-pending-statkeeper-invite";
 function cloudStoreKey(){return cloudUser?.id?"hardcourt-owner-team-"+cloudUser.id:null;}
 
 function elapsedGameMs(){const regulation=Math.min(state.period-1,state.periods||4)*(state.periodMinutes||8)*60000,ot=Math.max(0,state.period-(state.periods||4)-1)*(state.otMinutes||3)*60000,currentLen=state.period>(state.periods||4)?(state.otMinutes||3)*60000:(state.periodMinutes||8)*60000;return Math.max(0,regulation+ot+(currentLen-state.clockMs))}
@@ -63,8 +64,10 @@ function openAccount(){
     '<button id="hcSignIn" class="primary">Sign In</button>'+
     '<button id="hcSignUp" class="choice">Create Account</button>'+
     '<button id="hcForgotPassword" type="button" class="choice">Forgot Password?</button>'+
+    '<button id="hcJoinFromSignIn" type="button" class="choice">Join with Invitation Link</button>'+
     '<p id="hcAuthMsg" class="error"></p></div>');
   $("hcForgotPassword").onclick=()=>openHardcourtForgotPassword($("hcEmail")?.value.trim()||"");
+  $("hcJoinFromSignIn").onclick=openJoinStatkeeperInvite;
   $("hcSignIn").onclick=async()=>{
     const {error}=await SB.auth.signInWithPassword({email:$("hcEmail").value.trim(),password:$("hcPassword").value});
     $("hcAuthMsg").textContent=error?.message||"";
@@ -146,7 +149,7 @@ function openSettings(){
   const signed=!!cloudUser,email=cloudUser?.email||"";
   openModal("Settings",'<div class="hc-settings">'+
     '<div class="hc-settings-team"><span class="score-logo">'+imgOrInitial(state.teamLogo,state.team)+'</span><div><h3>'+esc(state.team||"Team")+'</h3><small>'+esc([state.grade,state.division].filter(Boolean).join(" · "))+'</small><p>'+(signed?esc(email):"Not signed in")+'</p></div></div>'+
-    '<div class="hc-settings-card"><b>GAME SHARING</b><p>Invite someone to record this game whenever you need them—no decision required at game setup.</p><button id="settingsHelper">🏀 Invite Statkeeper to This Game</button><button id="settingsParent">Invite Parents / Viewers</button><button id="settingsCoach">Invite Coach</button></div>'+
+    '<div class="hc-settings-card"><b>GAME SHARING</b><p>Invite someone to record this game whenever you need them—no decision required at game setup.</p><button id="settingsJoinGame">Join with an Invitation Link</button><button id="settingsHelper">🏀 Invite Statkeeper to This Game</button><button id="settingsParent">Invite Parents / Viewers</button><button id="settingsCoach">Invite Coach</button></div>'+
     '<div class="hc-settings-card"><b>TEAM & ACCOUNT</b><button id="settingsEditTeam">Edit '+esc(state.team||"Team")+'</button><button id="settingsRoster">Edit Season Roster</button><button id="settingsAccount">'+(signed?"Account / Sign Out":"Sign In / Create Account")+'</button></div>'+
     '<div class="hc-settings-card"><b>GAME</b><button id="settingsGame">Game Setup</button><button id="settingsFinalizeGame">🏁 Finalize Current Game</button><button id="settingsNewGame">New Game</button><button id="settingsHistory">Prior Games</button><button id="settingsCloudGames">Cloud Games</button></div>'+
   '</div>');
@@ -156,6 +159,7 @@ function openSettings(){
   $("settingsParent").onclick=()=>{closeModal();shareTeam()};
   $("settingsCoach").onclick=()=>{closeModal();inviteCoach()};
   $("settingsHelper").onclick=()=>{closeModal();inviteHelper()};
+  $("settingsJoinGame").onclick=openJoinStatkeeperInvite;
   $("settingsGame").onclick=()=>{closeModal();if(state.gameStartedAt)openGameSettings();else showAdminPage("games")};
   $("settingsFinalizeGame").onclick=()=>{closeModal();finalizeCurrentHardcourtGame()};
   $("settingsFinalizeGame").disabled=!state.cloudGameId||!state.gameStartedAt||state.helperMode||!!state.gameFinalized;
@@ -213,6 +217,53 @@ async function inviteHelper(){
     };
   };
 }
+
+function extractHardcourtGameInvite(value){
+  const raw=String(value||"").trim();
+  if(/^[a-f0-9]{64}$/i.test(raw))return raw.toLowerCase();
+  try{
+    const link=new URL(raw);
+    const normalize=s=>{
+      const path=s.endsWith("/index.html")?s.slice(0,-"index.html".length):s;
+      return path.endsWith("/")?path:path+"/";
+    };
+    const rootPath=normalize(new URL("./",location.href).pathname);
+    if(link.origin!==location.origin||normalize(link.pathname)!==rootPath)return null;
+    const token=link.searchParams.get("gameStatkeeperInvite");
+    return /^[a-f0-9]{64}$/i.test(token||"")?token.toLowerCase():null;
+  }catch(_){return null}
+}
+function openJoinStatkeeperInvite(){
+  openModal("Join Invited Game",
+    '<p>Keep stats using Hardcourt on this iPad. Copy the invitation link from Messages and paste it here. Sign in with the same email address the invitation was sent to.</p>'+
+    '<label>Invitation link<input id="hcJoinGameLink" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Paste your statkeeper invitation link"></label>'+
+    '<button id="hcPasteGameInvite" type="button" class="choice">Paste from Clipboard</button>'+
+    '<button id="hcAcceptGameInvite" type="button" class="primary">Join Invited Game</button>'+
+    '<p id="hcJoinGameStatus" role="status"></p>');
+  $("hcPasteGameInvite").onclick=async()=>{
+    try{
+      if(!navigator.clipboard?.readText)throw Error("Clipboard not accessible");
+      const clip=await navigator.clipboard.readText();
+      $("hcJoinGameLink").value=clip||"";
+      $("hcJoinGameStatus").textContent=clip?"Link pasted. Tap Join Invited Game.":"The clipboard is empty.";
+    }catch(_){
+      $("hcJoinGameLink").focus();
+      $("hcJoinGameStatus").textContent="Touch and hold the field, then select Paste.";
+    }
+  };
+  $("hcAcceptGameInvite").onclick=async()=>{
+    const token=extractHardcourtGameInvite($("hcJoinGameLink").value);
+    if(!token){
+      $("hcJoinGameStatus").textContent="Not a valid Hardcourt invitation. Copy the complete link from your text message.";return;
+    }
+    sessionStorage.setItem(HARDCOURT_PENDING_GAME_INVITE,token);
+    if(!cloudUser){openAccount();return}
+    $("hcAcceptGameInvite").disabled=true;
+    $("hcJoinGameStatus").textContent="Checking your game invitation…";
+    if(hardcourtBootPromise)await hardcourtBootPromise;
+    await bootstrapHardcourt(true);
+  };
+}
 async function redeemInviteFromUrl(){
   if(!SB||!cloudUser)return false;
   const u=new URL(location.href);
@@ -226,10 +277,14 @@ async function redeemInviteFromUrl(){
     state.cloudTeamId=row.team_id||null;state.cloudSeasonId=null;
     await ensureCloudContext();save(true);return true;
   }
-  const token=u.searchParams.get("gameStatkeeperInvite");
+  const pendingToken=sessionStorage.getItem(HARDCOURT_PENDING_GAME_INVITE);
+  const token=u.searchParams.get("gameStatkeeperInvite")||pendingToken;
   if(!token)return false;
   const {data,error}=await SB.rpc("redeem_game_statkeeper_invite",{p_token:token});
-  if(error){openModal("Statkeeper Invitation Issue",'<p>'+esc(error.message)+'</p><p>Check that you signed in using the email address the invitation was sent to.</p>');return true;}
+  if(error){
+    if(pendingToken)sessionStorage.removeItem(HARDCOURT_PENDING_GAME_INVITE);
+    openModal("Statkeeper Invitation Issue",'<p>'+esc(error.message)+'</p><p>Check that you signed in using the email address the invitation was sent to.</p>');return true;
+  }
   const row=Array.isArray(data)?data[0]:data;
   if(!row?.game_id){openModal("Invitation Issue","The invitation did not include a game.");return true;}
   archiveGame(); // Leave any previous local game in its existing backup.
@@ -238,6 +293,7 @@ async function redeemInviteFromUrl(){
   state.events=[];state.minutes={};state.active=[];
   const opened=await openCloudGame(row.game_id,true);
   if(!opened)return true;
+  sessionStorage.removeItem(HARDCOURT_PENDING_GAME_INVITE);
   u.searchParams.delete("gameStatkeeperInvite");history.replaceState({},"",u);
   return true;
 }
@@ -1211,7 +1267,8 @@ let hardcourtBootPromise=null,lastHardcourtBootUser=null;
 async function bootstrapHardcourt(force=false){
   if(!cloudUser||!SB)return false;
   const u=new URL(location.href);
-  const hasInvite=u.searchParams.has("gameStatkeeperInvite")||u.searchParams.has("coachInvite")||u.searchParams.has("teamInvite");
+  const hasInvite=u.searchParams.has("gameStatkeeperInvite")||u.searchParams.has("coachInvite")||
+    u.searchParams.has("teamInvite")||!!sessionStorage.getItem(HARDCOURT_PENDING_GAME_INVITE);
   if(hardcourtBootPromise)return hardcourtBootPromise;
   if(!force&&lastHardcourtBootUser===cloudUser.id&&!hasInvite)return true;
   hardcourtBootPromise=(async()=>{
@@ -1234,10 +1291,13 @@ async function bootstrapHardcourt(force=false){
       const {data}=await SB.rpc("get_hardcourt_cloud_context");
       if(Array.isArray(data)&&data.length===0){
         openModal("Create Your Basketball Team",
-          '<p>No basketball team exists in this account yet.</p>'+
+          '<p>If someone invited you to keep stats, you do not need to create a new team.</p>'+
+          '<button id="hcJoinGameNoTeam" type="button" class="primary">Join Invited Game</button>'+
+          '<p>Or create your own team below.</p>'+
           '<label>Team name<input id="newHcTeamName" value="Erie Elite"></label>'+
           '<button id="createMyHcTeam" class="primary">Create Basketball Team</button>'+
           '<p id="createMyHcError" class="error"></p>');
+        $("hcJoinGameNoTeam").onclick=openJoinStatkeeperInvite;
         $("createMyHcTeam").onclick=async()=>{
           const name=$("newHcTeamName").value.trim();
           if(!name){$("createMyHcError").textContent="Enter a team name.";return}
@@ -1293,6 +1353,7 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui81",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui81-reloaded")){sessionStorage.setItem("ui81-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui82",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui82-reloaded")){sessionStorage.setItem("ui82-reloaded","1");location.reload()}})}catch(e){}});
 
+document.querySelectorAll("[data-hc-join-statkeeper]").forEach(b=>b.addEventListener("click",openJoinStatkeeperInvite));
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
