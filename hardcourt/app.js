@@ -195,8 +195,8 @@ async function manageRegularStatkeepers(){
       const url=new URL(location.pathname,location.origin);
       url.searchParams.set("regularStatkeeper",row.token);
       const message="Set up your regular "+state.team+" Hardcourt statkeeper iPad once. Open this link: "+url.toString()+
-        "\\nIf you use the Home Screen app, tap 'Connect Regular Statkeeper' and enter this private connection code: "+code+
-        "\\nKeep the code private; it gives access to games I assign you.";
+        "\nIf you use the Home Screen app, tap 'Connect Regular Statkeeper' and enter this private connection code: "+code+
+        "\nKeep the code private; it gives access to games I assign you.";
       created.innerHTML='<p><b>Connection created for '+esc(name)+'.</b> Share this setup link and code only with that parent. This code stays active until you revoke it.</p>'+
         '<label>iPad connection code<input readonly id="hcRegularCode"></label>'+
         '<label>Setup link<input readonly id="hcRegularUrl"></label>'+
@@ -1524,7 +1524,7 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui76",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui76-reloaded")){sessionStorage.setItem("ui76-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui77",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui77-reloaded")){sessionStorage.setItem("ui77-reloaded","1");location.reload()}})}catch(e){}});
 
 $("hcManageRegularStatkeepers")?.addEventListener("click",()=>void manageRegularStatkeepers());
 $("hcRegularConnect")?.addEventListener("click",connectRegularStatkeeper);
