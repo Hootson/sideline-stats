@@ -5,7 +5,11 @@ let roster=(stored?.roster||[]).map((p,i)=>({...defaults[i],...p}));let state=st
 function refreshCloudPlayerMap(){state.cloudPlayerMap=Object.fromEntries(roster.filter(p=>p.cloudId).map(p=>[p.id,p.cloudId]))}
 let cloudLoading=false,cloudSyncRunning=false,cloudSyncRequested=false,lastCloudSyncError="";
 const hardcourtPasswordResetCallback=new URL(location.href).searchParams.get("passwordReset")==="1";
-let hardcourtPasswordRecoveryShown=false;
+const hardcourtRecoveryHash=new URLSearchParams(location.hash.slice(1));
+const hardcourtRecoveryLinkHasProof=(
+  hardcourtRecoveryHash.get("type")==="recovery"&&hardcourtRecoveryHash.has("access_token")
+)||new URL(location.href).searchParams.has("code");
+let hardcourtPasswordRecoveryShown=false,hardcourtPasswordRecoveryVerified=false;
 function cloudStoreKey(){return cloudUser?.id?"hardcourt-owner-team-"+cloudUser.id:null;}
 
 function elapsedGameMs(){const regulation=Math.min(state.period-1,state.periods||4)*(state.periodMinutes||8)*60000,ot=Math.max(0,state.period-(state.periods||4)-1)*(state.otMinutes||3)*60000,currentLen=state.period>(state.periods||4)?(state.otMinutes||3)*60000:(state.periodMinutes||8)*60000;return Math.max(0,regulation+ot+(currentLen-state.clockMs))}
@@ -1257,6 +1261,7 @@ async function initCloud(){
   SB.auth.onAuthStateChange((event,session)=>{
     const prev=cloudUser?.id||null;cloudUser=session?.user||null;updateCloudStatus();
     if(event==="PASSWORD_RECOVERY"){
+      hardcourtPasswordRecoveryVerified=true;
       setTimeout(()=>{if(cloudUser)openHardcourtNewPassword()},0);
       return;
     }
@@ -1268,7 +1273,8 @@ async function initCloud(){
   const {data}=await SB.auth.getSession();cloudUser=data?.session?.user||null;
   updateCloudStatus();
   if(hardcourtPasswordResetCallback){
-    if(cloudUser)openHardcourtNewPassword();
+    if(cloudUser&&(hardcourtPasswordRecoveryVerified||hardcourtRecoveryLinkHasProof))
+      openHardcourtNewPassword();
     else {
       openModal("Password Reset Link",
         '<p>The reset link could not be verified or has expired. Open the newest email link, or request another one.</p>'+
@@ -1282,6 +1288,6 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui80",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui80-reloaded")){sessionStorage.setItem("ui80-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui81",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui81-reloaded")){sessionStorage.setItem("ui81-reloaded","1");location.reload()}})}catch(e){}});
 
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
