@@ -131,7 +131,11 @@ function openHardcourtNewPassword(){
       openModal("Password Updated",
         '<p>Your password was updated. Sign in using your existing account email and new password. If you were accepting a statkeeper invitation, open that invitation again.</p>'+
         '<button id="hcResetBackToSignIn" type="button" class="primary">Back to Sign In</button>');
-      $("hcResetBackToSignIn").onclick=()=>{hardcourtPasswordRecoveryShown=false;openAccount()};
+      $("hcResetBackToSignIn").onclick=()=>{
+        const next=new URL(location.pathname,location.origin);
+        next.searchParams.set("signin","1");
+        location.replace(next.toString());
+      };
     }catch(error){
       status.textContent=error?.message||"Could not update password. Try requesting a fresh reset link.";
       button.disabled=false;button.textContent="Update Password";
@@ -1284,7 +1288,8 @@ async function initCloud(){
     return;
   }
   if(cloudUser){await bootstrapHardcourt();void syncCloudEvents();}
-  else if(new URL(location.href).searchParams.has("gameStatkeeperInvite"))openAccount();
+  else if(new URL(location.href).searchParams.has("gameStatkeeperInvite")||
+    new URL(location.href).searchParams.get("signin")==="1")openAccount();
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
