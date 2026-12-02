@@ -657,3 +657,56 @@ body:not(.game-active) #shell nav button.active{
 #setup #hcStartNewGameAfterFinal{
   width:100%;min-height:48px;margin-top:12px;font-size:16px;font-weight:900;
 }
+
+/* HARDCOURT REGULAR STATKEEPER IPAD - recurring one-time connection */
+#hcRegularDashboard{
+  min-height:100dvh;background:#f5f8f5;color:#16251a;
+  overflow-y:auto;padding:18px 16px 42px;
+}
+#hcRegularDashboard .hc-regular-inner{
+  max-width:700px;margin:0 auto;
+}
+#hcRegularDashboard .hc-regular-image{
+  display:block;width:100%;height:auto;aspect-ratio:2169/725;
+  object-fit:cover;border-radius:14px;margin:0 0 24px;
+}
+#hcRegularDashboard .hc-regular-kicker{
+  color:#35704d;font-weight:900;font-size:12px;letter-spacing:.10em;
+}
+#hcRegularDashboard h1{font-size:clamp(25px,5vw,36px);margin:7px 0;color:#0e2117}
+#hcRegularDashboard #hcRegularParentName{font-size:15px;color:#465a4c;margin:0 0 22px}
+#hcRegularDashboard .hc-regular-game{
+  display:flex;flex-direction:column;align-items:stretch;
+  gap:12px;background:#fff;border-radius:16px;padding:22px;
+  border:1px solid #d6e4d8;box-shadow:0 3px 18px #11271612;
+}
+#hcRegularDashboard .hc-regular-game h2{font-size:20px;margin:0;color:#16321f}
+#hcRegularDashboard #hcRegularGameStatus{
+  color:#394a3e;font-size:17px;line-height:1.5;margin:0 0 6px;
+}
+#hcRegularDashboard button{
+  display:block;width:100%;min-height:48px;
+  border-radius:10px;font-size:16px;font-weight:800;
+}
+#hcRegularDashboard #hcRegularKeepStats{
+  background:#177d46!important;color:white!important;
+  border:1px solid #117641!important;
+}
+#hcRegularDashboard #hcRegularRefresh,
+#hcRegularDashboard #hcRegularDisconnect{
+  background:#fff!important;color:#173524!important;
+  border:1px solid #b9d0bf!important;
+}
+#hcRegularDashboard .hc-regular-note{
+  color:#56685c;font-size:14px;line-height:1.55;margin:20px 6px;
+}
+#hcRegularDashboard #hcRegularDisconnect{max-width:280px;margin:10px 0}
+#setup #hcRegularConnect{min-height:40px}
+.modal-card .hc-saved-row{
+  border-radius:10px;border:1px solid #c7d6ce;
+  padding:12px;margin-bottom:8px;background:#f8fbf8;color:#15281a;
+}
+.modal-card .hc-saved-row small{display:block;color:#4e6454}
+.modal-card #regularStatkeeperRows{margin-top:12px}
+.modal-card #regularStatkeeperCreated label{display:block;margin:12px 0}
+.modal-card #regularStatkeeperCreated input{width:100%;max-width:100%;min-width:0}
