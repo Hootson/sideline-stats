@@ -1,5 +1,14 @@
 import{isThreePoint,rimZone,createEvent,derive}from"./engine.js";
-const HARDCOURT_GUEST_TOKEN=new URLSearchParams(location.search).get("hardcourtGuest")||"";
+const hardcourtQuery=new URLSearchParams(location.search);
+const HARDCOURT_REGULAR_STORAGE="hardcourt-regular-device-token";
+const hardcourtRegularFromLink=(hardcourtQuery.get("regularStatkeeper")||"").replace(/[^0-9a-f]/gi,"").toLowerCase();
+if(/^[0-9a-f]{24}$/.test(hardcourtRegularFromLink))
+  localStorage.setItem(HARDCOURT_REGULAR_STORAGE,hardcourtRegularFromLink);
+const HARDCOURT_REGULAR_TOKEN=hardcourtRegularFromLink||
+  (localStorage.getItem(HARDCOURT_REGULAR_STORAGE)||"").replace(/[^0-9a-f]/gi,"").toLowerCase();
+const HARDCOURT_REGULAR_MODE=/^[0-9a-f]{24}$/.test(HARDCOURT_REGULAR_TOKEN)&&!hardcourtQuery.has("hardcourtGuest");
+const HARDCOURT_GUEST_TOKEN=hardcourtQuery.get("hardcourtGuest")||
+  (HARDCOURT_REGULAR_MODE?HARDCOURT_REGULAR_TOKEN:"");
 const HARDCOURT_STORAGE_KEY=HARDCOURT_GUEST_TOKEN
   ?"hardcourt-shared-"+HARDCOURT_GUEST_TOKEN.slice(0,16):"hardcourt-alpha";
 let hardcourtGuestPollTimer=null;
@@ -76,9 +85,14 @@ function openSettings(){
   if(HARDCOURT_GUEST_TOKEN){
     openModal("Shared Statkeeper",
       '<p>You are keeping stats for <b>'+esc(state.team)+' vs '+esc(state.opp)+'</b>.</p>'+
-      '<p>This link gives access to this game only. The team owner controls sharing and finalization.</p>'+
+      '<p>'+ (HARDCOURT_REGULAR_MODE?
+        "Your iPad remembers this statkeeper connection. Your team owner assigns each game.":
+        "This temporary link gives access to this game only.")+'</p>'+
+      (HARDCOURT_REGULAR_MODE?
+        '<button id="regularBackToGames" type="button" class="primary">← Assigned Games</button>':'')+
       '<button id="refreshSharedGame" class="primary" type="button">Refresh Game Stats</button>'+
       '<p id="refreshSharedStatus"></p>');
+    if(HARDCOURT_REGULAR_MODE)$("regularBackToGames").onclick=()=>{closeModal();void openRegularStatkeeperHome()};
     $("refreshSharedGame").onclick=async()=>{
       const ok=await pullCloudEvents();
       $("refreshSharedStatus").textContent=ok?"Stats refreshed from Supabase.":(lastCloudSyncError||"Could not refresh game.");
@@ -88,7 +102,7 @@ function openSettings(){
   const signed=!!cloudUser,email=cloudUser?.email||"";
   openModal("Settings",'<div class="hc-settings">'+
     '<div class="hc-settings-team"><span class="score-logo">'+imgOrInitial(state.teamLogo,state.team)+'</span><div><h3>'+esc(state.team||"Team")+'</h3><small>'+esc([state.grade,state.division].filter(Boolean).join(" · "))+'</small><p>'+(signed?esc(email):"Not signed in")+'</p></div></div>'+
-    '<div class="hc-settings-card"><b>GAME SHARING</b><p>Invite someone to record this game whenever you need them—no decision required at game setup.</p><button id="settingsHelper">🏀 Invite Statkeeper to This Game</button><button id="settingsParent">Invite Parents / Viewers</button><button id="settingsCoach">Invite Coach</button></div>'+
+    '<div class="hc-settings-card"><b>GAME SHARING</b><p>Invite someone to record this game whenever you need them—no decision required at game setup.</p><button id="settingsRegularStatkeepers">👥 Regular Statkeepers (Weekly)</button><button id="settingsHelper">🏀 One-Time Guest Link</button><button id="settingsParent">Invite Parents / Viewers</button><button id="settingsCoach">Invite Coach</button></div>'+
     '<div class="hc-settings-card"><b>TEAM & ACCOUNT</b><button id="settingsEditTeam">Edit '+esc(state.team||"Team")+'</button><button id="settingsRoster">Edit Season Roster</button><button id="settingsAccount">'+(signed?"Account / Sign Out":"Sign In / Create Account")+'</button></div>'+
     '<div class="hc-settings-card"><b>GAME</b><button id="settingsGame">Game Setup</button><button id="settingsFinalizeGame">🏁 Finalize Current Game</button><button id="settingsNewGame">New Game</button><button id="settingsHistory">Prior Games</button><button id="settingsCloudGames">Cloud Games</button></div>'+
   '</div>');
@@ -98,6 +112,7 @@ function openSettings(){
   $("settingsParent").onclick=()=>{closeModal();shareTeam()};
   $("settingsCoach").onclick=()=>{closeModal();inviteCoach()};
   $("settingsHelper").onclick=()=>{closeModal();inviteHelper()};
+  $("settingsRegularStatkeepers").onclick=()=>{closeModal();void manageRegularStatkeepers()};
   $("settingsGame").onclick=()=>{closeModal();if(state.gameStartedAt)openGameSettings();else showAdminPage("games")};
   $("settingsFinalizeGame").onclick=()=>{closeModal();finalizeCurrentHardcourtGame()};
   $("settingsFinalizeGame").disabled=!state.cloudGameId||!state.gameStartedAt||state.helperMode||!!state.gameFinalized;
@@ -121,6 +136,142 @@ async function inviteCoach(){
   }
 }
 async function shareTeam(){if(!cloudUser)return openAccount();if(!await ensureCloudContext())return;const {data,error}=await SB.rpc("create_team_invite",{p_team_id:state.cloudTeamId,p_role:"viewer",p_expires_days:3650});if(error)return openModal("Share Team","<p>"+error.message+"</p>");const url=location.origin+location.pathname+"?viewer="+encodeURIComponent(data);openModal("Parent / Viewer Link",'<p>This permanent team link can be saved once and reused for every game.</p><input id="viewerLink" readonly value="'+url+'"><button id="copyViewerLink" class="primary">Copy Link</button>');$("copyViewerLink").onclick=async()=>{await navigator.clipboard?.writeText(url);$("copyViewerLink").textContent="Copied"}}
+
+async function manageRegularStatkeepers(){
+  if(!cloudUser)return openAccount();
+  if(!state.cloudTeamId&&!await ensureCloudContext())return;
+  openModal("Regular Statkeepers",
+    '<p>Connect a trusted parent to the Hardcourt app on their iPad once. Assign them to each new game after you create it. Their iPad will display that game automatically.</p>'+
+    '<div id="regularStatkeeperRows">Loading regular statkeepers…</div>'+
+    '<label style="display:block;margin:14px 0">New statkeeper name<input id="regularStatkeeperName" placeholder="e.g. Chris (parent)"></label>'+
+    '<button id="regularStatkeeperCreate" type="button" class="primary">Create One-Time iPad Connection</button>'+
+    '<div id="regularStatkeeperCreated"></div>');
+  const host=$("regularStatkeeperRows"),created=$("regularStatkeeperCreated");
+  async function refresh(){
+    const {data,error}=await SB.rpc("list_hardcourt_regular_statkeepers",{p_team_id:state.cloudTeamId});
+    if(error){host.textContent=error.message;return}
+    const rows=Array.isArray(data)?data:[];
+    host.innerHTML=rows.length?rows.map(r=>
+      '<div class="hc-saved-row"><div class="hc-saved-row-copy"><strong>'+esc(r.label)+'</strong>'+
+      '<small>'+esc(r.assigned_game_id?
+        "Last assigned: "+(r.opponent_name||"Game")+" ("+(r.game_status||"saved")+")":
+        "Connected — no game assigned yet")+'</small></div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+      (state.cloudGameId&&!state.gameFinalized?
+        '<button type="button" class="hc-btn hc-btn-small hc-btn-primary" data-regular-assign="'+esc(r.id)+'">'+
+        (String(r.assigned_game_id)===String(state.cloudGameId)?"Assigned ✓":"Assign to This Game")+'</button>':'')+
+      '<button type="button" class="hc-btn hc-btn-small hc-btn-ghost" data-regular-revoke="'+esc(r.id)+'">Revoke</button>'+
+      '</div></div>').join(""):
+      '<p>No regular statkeepers yet. Create one below, and send the setup link once.</p>';
+    host.querySelectorAll("[data-regular-assign]").forEach(b=>b.onclick=async()=>{
+      b.disabled=true;
+      const {error}=await SB.rpc("assign_hardcourt_regular_statkeeper",{
+        p_id:b.dataset.regularAssign,p_game_id:state.cloudGameId
+      });
+      if(error){created.textContent="Assignment failed: "+error.message;b.disabled=false;return}
+      created.textContent="Assigned. The next time they open or refresh Hardcourt on their iPad, this game will appear.";
+      await refresh();
+    });
+    host.querySelectorAll("[data-regular-revoke]").forEach(b=>b.onclick=async()=>{
+      if(!confirm("Revoke this parent's regular statkeeper access? They will no longer be able to open assigned games."))return;
+      b.disabled=true;
+      const {error}=await SB.rpc("revoke_hardcourt_regular_statkeeper",{p_id:b.dataset.regularRevoke});
+      if(error){created.textContent="Could not revoke access: "+error.message;b.disabled=false;return}
+      created.textContent="Access revoked.";await refresh();
+    });
+  }
+  $("regularStatkeeperCreate").onclick=async()=>{
+    const name=$("regularStatkeeperName").value.trim();
+    if(!name){created.textContent="Enter the parent's name first.";return}
+    const btn=$("regularStatkeeperCreate");btn.disabled=true;
+    try{
+      const {data,error}=await SB.rpc("create_hardcourt_regular_statkeeper",{
+        p_team_id:state.cloudTeamId,p_label:name
+      });
+      if(error)throw error;
+      const row=Array.isArray(data)?data[0]:data;
+      if(!row?.token)throw Error("The one-time connection could not be created.");
+      const code=String(row.token).toUpperCase().match(/.{1,4}/g).join("-");
+      const url=new URL(location.pathname,location.origin);
+      url.searchParams.set("regularStatkeeper",row.token);
+      const message="Set up your regular "+state.team+" Hardcourt statkeeper iPad once. Open this link: "+url.toString()+
+        "\\nIf you use the Home Screen app, tap 'Connect Regular Statkeeper' and enter this private connection code: "+code+
+        "\\nKeep the code private; it gives access to games I assign you.";
+      created.innerHTML='<p><b>Connection created for '+esc(name)+'.</b> Share this setup link and code only with that parent. This code stays active until you revoke it.</p>'+
+        '<label>iPad connection code<input readonly id="hcRegularCode"></label>'+
+        '<label>Setup link<input readonly id="hcRegularUrl"></label>'+
+        '<button id="hcRegularShare" type="button" class="primary">Text / Share Setup</button>'+
+        '<button id="hcRegularCopy" type="button" class="choice">Copy Setup Message</button>'+
+        '<p>On the parent’s iPad: add Hardcourt to the Home Screen, launch the installed app, and if the connection did not carry over, enter this code once.</p>';
+      $("hcRegularCode").value=code;$("hcRegularUrl").value=url.toString();
+      $("hcRegularShare").onclick=async()=>{
+        if(navigator.share){
+          try{await navigator.share({title:"Hardcourt Regular Statkeeper",text:message});return}
+          catch(e){if(e?.name==="AbortError")return}
+        }
+        try{await navigator.clipboard.writeText(message);$("hcRegularShare").textContent="Copied — Paste Into Text"}
+        catch(_){$("hcRegularCode").select();$("hcRegularShare").textContent="Select and Copy Code"}
+      };
+      $("hcRegularCopy").onclick=async()=>{
+        try{await navigator.clipboard.writeText(message);$("hcRegularCopy").textContent="Copied"}
+        catch(_){$("hcRegularCode").select();$("hcRegularCopy").textContent="Select and Copy Code"}
+      };
+      await refresh();
+    }catch(e){created.textContent=e?.message||"Could not create regular statkeeper."}
+    finally{btn.disabled=false}
+  };
+  await refresh();
+}
+
+function connectRegularStatkeeper(){
+  openModal("Connect Regular Statkeeper",
+    '<p>Only do this once on the iPad where you’ll keep stats. Ask your team owner for the private connection code, then open Hardcourt from this iPad’s Home Screen each week.</p>'+
+    '<label>Connection code<input id="hcRegularConnectCode" autocapitalize="characters" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>'+
+    '<button id="hcRegularConnectSave" type="button" class="primary">Connect This iPad</button>'+
+    '<p id="hcRegularConnectError"></p>');
+  $("hcRegularConnectSave").onclick=async()=>{
+    const code=($("hcRegularConnectCode").value||"").replace(/[^0-9a-f]/gi,"").toLowerCase();
+    if(!/^[0-9a-f]{24}$/.test(code)){
+      $("hcRegularConnectError").textContent="Enter the complete connection code provided by the team owner.";return;
+    }
+    const btn=$("hcRegularConnectSave");btn.disabled=true;
+    try{
+      if(!SB)throw Error("The app is not connected. Check your internet and try again.");
+      const {error}=await SB.rpc("get_hardcourt_regular_dashboard",{p_token:code});
+      if(error)throw error;
+      localStorage.setItem(HARDCOURT_REGULAR_STORAGE,code);
+      location.assign(location.pathname);
+    }catch(e){$("hcRegularConnectError").textContent=e?.message||"Could not connect this iPad.";btn.disabled=false}
+  };
+}
+
+async function openRegularStatkeeperHome(){
+  if(!HARDCOURT_REGULAR_MODE||!SB)return;
+  if(state.running)stopClock();
+  if(cloudChannel){SB.removeChannel(cloudChannel);cloudChannel=null}
+  if(hardcourtGuestPollTimer){clearInterval(hardcourtGuestPollTimer);hardcourtGuestPollTimer=null}
+  $("setup").classList.add("hidden");$("shell").classList.add("hidden");
+  $("hcRegularDashboard").classList.remove("hidden");
+  document.body.classList.remove("game-active","needs-landscape","needs-portrait");
+  closeModal();
+  const status=$("hcRegularGameStatus"),keep=$("hcRegularKeepStats");
+  keep.disabled=true;keep.classList.add("hidden");
+  status.textContent="Checking your assigned games…";
+  const {data,error}=await SB.rpc("get_hardcourt_regular_dashboard",{p_token:HARDCOURT_REGULAR_TOKEN});
+  if(error||!data){
+    $("hcRegularTeamName").textContent="Regular Statkeeper";
+    status.textContent=error?.message||"Connection could not be verified. Ask your team owner to check access.";
+    return;
+  }
+  $("hcRegularTeamName").textContent=data.team_name||"Hardcourt";
+  $("hcRegularParentName").textContent="Connected: "+(data.label||"Regular statkeeper");
+  if(data.game_id){
+    status.textContent="Assigned game: "+(data.team_name||"Your team")+" vs "+(data.opponent_name||"Opponent");
+    keep.disabled=false;keep.classList.remove("hidden");
+  }else status.textContent=data.last_game_finalized?
+    "Your last game is finalized. Open this app again after your team owner assigns the next game.":
+    "No game assigned yet. Ask your team owner to assign the next game, then tap Refresh.";
+}
 async function inviteHelper(){
   if(!cloudUser)return openAccount();
   if(state.helperMode){openModal("Game access","Only the team owner can invite another statkeeper.");return}
@@ -221,6 +372,10 @@ async function openHardcourtSharedGame(){
       throw error||Error("The statkeeper link did not return a game and roster.");
     const g=data.game,t=data.team||{},config=g.hardcourt||{};
     const sameGame=state.gameId===g.id&&state.cloudGameId===g.id;
+    if(!sameGame&&state.events?.some(e=>e.syncState!=="synced")){
+      if(!await syncCloudEvents()||state.events.some(e=>e.syncState!=="synced"))
+        throw Error("This iPad still has unsynced stats from its previous game. Reconnect and sync those before changing games.");
+    }
     if(!sameGame){
       archiveGame();
       state.events=[];state.minutes={};state.active=[];
@@ -602,6 +757,10 @@ function setupRoster(){
 
 // Gridiron-style administrative navigation; the basketball game screen stays independent.
 function returnToTeamDashboard(page="games"){
+  if(HARDCOURT_REGULAR_MODE){
+    if(state.running)stopClock();
+    save(true);void openRegularStatkeeperHome();return;
+  }
   // Returning to the dashboard must not clear the current game or its stats.
   if(state.running)stopClock();
   archiveGame();
@@ -1324,6 +1483,11 @@ async function initCloud(){
   if(await initViewerMode())return;
   if(!window.supabase?.createClient)return;
   SB=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,hardcourtAuthOptions);
+  if(HARDCOURT_REGULAR_MODE){
+    const u=new URL(location.href);
+    u.searchParams.delete("regularStatkeeper");history.replaceState({},"",u);
+    await openRegularStatkeeperHome();return;
+  }
   if(HARDCOURT_GUEST_TOKEN){await openHardcourtSharedGame();return;}
   SB.auth.onAuthStateChange((event,session)=>{
     const prev=cloudUser?.id||null;cloudUser=session?.user||null;updateCloudStatus();
@@ -1358,4 +1522,18 @@ initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
 if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui76",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui76-reloaded")){sessionStorage.setItem("ui76-reloaded","1");location.reload()}})}catch(e){}});
 
+$("hcManageRegularStatkeepers")?.addEventListener("click",()=>void manageRegularStatkeepers());
+$("hcRegularConnect")?.addEventListener("click",connectRegularStatkeeper);
+$("hcRegularRefresh")?.addEventListener("click",()=>void openRegularStatkeeperHome());
+$("hcRegularKeepStats")?.addEventListener("click",()=>void openHardcourtSharedGame());
+$("hcRegularDisconnect")?.addEventListener("click",()=>{
+  if(!confirm("Disconnect this iPad from regular statkeeping? You can reconnect using your original setup code."))return;
+  if(state.running)stopClock();
+  localStorage.removeItem(HARDCOURT_REGULAR_STORAGE);
+  location.assign(location.pathname);
+});
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden&&HARDCOURT_REGULAR_MODE&&!$("hcRegularDashboard")?.classList.contains("hidden"))
+    void openRegularStatkeeperHome();
+});
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
