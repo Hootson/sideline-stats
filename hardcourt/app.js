@@ -1,20 +1,6 @@
 import{isThreePoint,rimZone,createEvent,derive}from"./engine.js";
-const hardcourtQuery=new URLSearchParams(location.search);
-const HARDCOURT_REGULAR_STORAGE="hardcourt-regular-device-token";
-const hardcourtRegularFromLink=(hardcourtQuery.get("regularStatkeeper")||"").replace(/[^0-9a-f]/gi,"").toLowerCase();
-if(/^[0-9a-f]{24}$/.test(hardcourtRegularFromLink))
-  localStorage.setItem(HARDCOURT_REGULAR_STORAGE,hardcourtRegularFromLink);
-const HARDCOURT_REGULAR_TOKEN=hardcourtRegularFromLink||
-  (localStorage.getItem(HARDCOURT_REGULAR_STORAGE)||"").replace(/[^0-9a-f]/gi,"").toLowerCase();
-const HARDCOURT_REGULAR_MODE=/^[0-9a-f]{24}$/.test(HARDCOURT_REGULAR_TOKEN)&&!hardcourtQuery.has("hardcourtGuest");
-const HARDCOURT_GUEST_TOKEN=hardcourtQuery.get("hardcourtGuest")||
-  (HARDCOURT_REGULAR_MODE?HARDCOURT_REGULAR_TOKEN:"");
-const HARDCOURT_STORAGE_KEY=HARDCOURT_GUEST_TOKEN
-  ?"hardcourt-shared-"+HARDCOURT_GUEST_TOKEN.slice(0,16):"hardcourt-alpha";
-let hardcourtGuestPollTimer=null;
-
 const $=id=>document.getElementById(id),defaults=Array.from({length:10},(_,i)=>({id:"p"+i,num:[2,5,11,14,22,3,7,10,20,24][i],name:["Mason Reed","Liam Carter","Noah Brooks","Ethan Hayes","Caleb Turner","Owen Parker","Jack Bennett","Luke Foster","Henry Collins","Wyatt Cooper"][i],headshot:""}));
-let stored;try{stored=JSON.parse(localStorage.getItem(HARDCOURT_STORAGE_KEY)||"null")}catch{stored=null}
+let stored;try{stored=JSON.parse(localStorage.getItem("hardcourt-alpha")||"null")}catch{stored=null}
 let roster=(stored?.roster||[]).map((p,i)=>({...defaults[i],...p}));let state=stored||{events:[],active:roster.slice(0,5).map(x=>x.id),period:1,clockMs:480000,running:false,fast:false,offenseRight:true,minutes:{},lastTick:null,statsScope:"game",chartMode:"shots"};state.teamId??=globalThis.crypto?.randomUUID?.()||"team-"+Date.now();state.gameId??=globalThis.crypto?.randomUUID?.()||"game-"+Date.now();state.clientId??=localStorage.getItem("hardcourt-client-id")||globalThis.crypto?.randomUUID?.()||"local";state.timeScope??="game";state.analyticsDetailTab??="fast";localStorage.setItem("hardcourt-client-id",state.clientId);let timer;const SUPABASE_URL="https://eyuvgzhkhcpwtcbmsvct.supabase.co",SUPABASE_PUBLISHABLE_KEY="sb_publishable_uMOkwO4jyHen4pz4zCkIuQ_Ss-wUf2l" ,HARDCOURT_AUTH_STORAGE_KEY="sb-eyuvgzhkhcpwtcbmsvct-auth-token";const hardcourtAuthOptions={auth:{storageKey:HARDCOURT_AUTH_STORAGE_KEY,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}};let SB=null,cloudUser=null,cloudChannel=null;
 function refreshCloudPlayerMap(){state.cloudPlayerMap=Object.fromEntries(roster.filter(p=>p.cloudId).map(p=>[p.id,p.cloudId]))}
 let cloudLoading=false,cloudSyncRunning=false,cloudSyncRequested=false,lastCloudSyncError="";
@@ -42,8 +28,7 @@ function viewerScore(events){let us=0,them=0;for(const e of events||[]){if(e.typ
 async function renderViewer(token){$("setup").classList.add("hidden");$("shell").classList.add("hidden");$("viewerView").classList.remove("hidden");const {data,error}=await SB.rpc("get_public_team_viewer",{p_token:token});if(error){$("viewerView").innerHTML='<div class="viewer-card"><h2>Viewer link unavailable</h2><p>'+error.message+'</p></div>';return}const games=(data.games||[]).filter(g=>g.sport==="basketball"),live=games.find(g=>g.status==="live")||games.at(-1),events=(data.events||[]).filter(e=>!live||e.game_id===live.id),score=viewerScore(events);$("viewerView").innerHTML='<div class="viewer-brand"><img src="../brand-header.png" alt="Bleacher Butt Stats"><b>HARDCOURT EDITION</b></div><div class="viewer-score"><div><small>'+data.team.name+'</small><strong>'+score.us+'</strong></div><span>LIVE STATS</span><div><small>'+(live?.opponent_name||"Opponent")+'</small><strong>'+score.them+'</strong></div></div><div class="viewer-card"><h3>Team Stats</h3><div id="viewerStats"></div></div><div class="viewer-card"><h3>Games</h3>'+(games.map(g=>'<p>'+new Date(g.started_at||g.created_at).toLocaleDateString()+' · '+g.opponent_name+'</p>').join("")||"<p>No games yet.</p>")+'</div>';const rows=(data.players||[]).map(p=>{const pe=events.filter(e=>String(e.payload?.cloudPlayerId)===String(p.id)),s=viewerScore(pe);return'<div class="viewer-stat-row"><b>#'+(p.jersey||"")+' '+p.name+'</b><span>'+s.us+' PTS</span></div>'}).join("");$("viewerStats").innerHTML=rows||"<p>Stats will appear when the game starts.</p>";setTimeout(()=>renderViewer(token),5000)}
 async function initViewerMode(){const token=new URL(location.href).searchParams.get("viewer");if(!token)return false;if(!window.supabase?.createClient)return false;SB=SB||window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,hardcourtAuthOptions);await renderViewer(token);return true}
 function updateCloudStatus(){
-  const s=lastCloudSyncError?"Backup needs attention: "+lastCloudSyncError:HARDCOURT_GUEST_TOKEN?
-    "Shared Statkeeper · "+(state.cloudGameId?"game connected":"opening game"):cloudUser?
+  const s=lastCloudSyncError?"Backup needs attention: "+lastCloudSyncError:cloudUser?
     (state.cloudGameId?(state.helperMode?"Statkeeper · cloud connected":"Game backed up · cloud connected"):"Signed in · "+(state.team||"Basketball Team")):
     "Sign in to save your basketball team";
   if($("cloudStatus"))$("cloudStatus").textContent=s;
@@ -82,27 +67,10 @@ function openAccount(){
   };
 }
 function openSettings(){
-  if(HARDCOURT_GUEST_TOKEN){
-    openModal("Shared Statkeeper",
-      '<p>You are keeping stats for <b>'+esc(state.team)+' vs '+esc(state.opp)+'</b>.</p>'+
-      '<p>'+ (HARDCOURT_REGULAR_MODE?
-        "Your iPad remembers this statkeeper connection. Your team owner assigns each game.":
-        "This temporary link gives access to this game only.")+'</p>'+
-      (HARDCOURT_REGULAR_MODE?
-        '<button id="regularBackToGames" type="button" class="primary">← Assigned Games</button>':'')+
-      '<button id="refreshSharedGame" class="primary" type="button">Refresh Game Stats</button>'+
-      '<p id="refreshSharedStatus"></p>');
-    if(HARDCOURT_REGULAR_MODE)$("regularBackToGames").onclick=()=>{closeModal();void openRegularStatkeeperHome()};
-    $("refreshSharedGame").onclick=async()=>{
-      const ok=await pullCloudEvents();
-      $("refreshSharedStatus").textContent=ok?"Stats refreshed from Supabase.":(lastCloudSyncError||"Could not refresh game.");
-    };
-    return;
-  }
   const signed=!!cloudUser,email=cloudUser?.email||"";
   openModal("Settings",'<div class="hc-settings">'+
     '<div class="hc-settings-team"><span class="score-logo">'+imgOrInitial(state.teamLogo,state.team)+'</span><div><h3>'+esc(state.team||"Team")+'</h3><small>'+esc([state.grade,state.division].filter(Boolean).join(" · "))+'</small><p>'+(signed?esc(email):"Not signed in")+'</p></div></div>'+
-    '<div class="hc-settings-card"><b>GAME SHARING</b><p>Invite someone to record this game whenever you need them—no decision required at game setup.</p><button id="settingsRegularStatkeepers">👥 Regular Statkeepers (Weekly)</button><button id="settingsHelper">🏀 One-Time Guest Link</button><button id="settingsParent">Invite Parents / Viewers</button><button id="settingsCoach">Invite Coach</button></div>'+
+    '<div class="hc-settings-card"><b>GAME SHARING</b><p>Invite someone to record this game whenever you need them—no decision required at game setup.</p><button id="settingsHelper">🏀 Invite Statkeeper to This Game</button><button id="settingsParent">Invite Parents / Viewers</button><button id="settingsCoach">Invite Coach</button></div>'+
     '<div class="hc-settings-card"><b>TEAM & ACCOUNT</b><button id="settingsEditTeam">Edit '+esc(state.team||"Team")+'</button><button id="settingsRoster">Edit Season Roster</button><button id="settingsAccount">'+(signed?"Account / Sign Out":"Sign In / Create Account")+'</button></div>'+
     '<div class="hc-settings-card"><b>GAME</b><button id="settingsGame">Game Setup</button><button id="settingsFinalizeGame">🏁 Finalize Current Game</button><button id="settingsNewGame">New Game</button><button id="settingsHistory">Prior Games</button><button id="settingsCloudGames">Cloud Games</button></div>'+
   '</div>');
@@ -112,7 +80,6 @@ function openSettings(){
   $("settingsParent").onclick=()=>{closeModal();shareTeam()};
   $("settingsCoach").onclick=()=>{closeModal();inviteCoach()};
   $("settingsHelper").onclick=()=>{closeModal();inviteHelper()};
-  $("settingsRegularStatkeepers").onclick=()=>{closeModal();void manageRegularStatkeepers()};
   $("settingsGame").onclick=()=>{closeModal();if(state.gameStartedAt)openGameSettings();else showAdminPage("games")};
   $("settingsFinalizeGame").onclick=()=>{closeModal();finalizeCurrentHardcourtGame()};
   $("settingsFinalizeGame").disabled=!state.cloudGameId||!state.gameStartedAt||state.helperMode||!!state.gameFinalized;
@@ -136,201 +103,38 @@ async function inviteCoach(){
   }
 }
 async function shareTeam(){if(!cloudUser)return openAccount();if(!await ensureCloudContext())return;const {data,error}=await SB.rpc("create_team_invite",{p_team_id:state.cloudTeamId,p_role:"viewer",p_expires_days:3650});if(error)return openModal("Share Team","<p>"+error.message+"</p>");const url=location.origin+location.pathname+"?viewer="+encodeURIComponent(data);openModal("Parent / Viewer Link",'<p>This permanent team link can be saved once and reused for every game.</p><input id="viewerLink" readonly value="'+url+'"><button id="copyViewerLink" class="primary">Copy Link</button>');$("copyViewerLink").onclick=async()=>{await navigator.clipboard?.writeText(url);$("copyViewerLink").textContent="Copied"}}
-
-async function manageRegularStatkeepers(){
-  if(!cloudUser)return openAccount();
-  if(!state.cloudTeamId&&!await ensureCloudContext())return;
-  openModal("Regular Statkeepers",
-    '<p>Connect a trusted parent to the Hardcourt app on their iPad once. Assign them to each new game after you create it. Their iPad will display that game automatically.</p>'+
-    '<div id="regularStatkeeperRows">Loading regular statkeepers…</div>'+
-    '<label style="display:block;margin:14px 0">New statkeeper name<input id="regularStatkeeperName" placeholder="e.g. Chris (parent)"></label>'+
-    '<button id="regularStatkeeperCreate" type="button" class="primary">Create One-Time iPad Connection</button>'+
-    '<div id="regularStatkeeperCreated"></div>');
-  const host=$("regularStatkeeperRows"),created=$("regularStatkeeperCreated");
-  async function refresh(){
-    const {data,error}=await SB.rpc("list_hardcourt_regular_statkeepers",{p_team_id:state.cloudTeamId});
-    if(error){host.textContent=error.message;return}
-    const rows=Array.isArray(data)?data:[];
-    host.innerHTML=rows.length?rows.map(r=>
-      '<div class="hc-saved-row"><div class="hc-saved-row-copy"><strong>'+esc(r.label)+'</strong>'+
-      '<small>'+esc(r.assigned_game_id?
-        "Last assigned: "+(r.opponent_name||"Game")+" ("+(r.game_status||"saved")+")":
-        "Connected — no game assigned yet")+'</small></div>'+
-      '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
-      (state.cloudGameId&&!state.gameFinalized?
-        '<button type="button" class="hc-btn hc-btn-small hc-btn-primary" data-regular-assign="'+esc(r.id)+'">'+
-        (String(r.assigned_game_id)===String(state.cloudGameId)?"Assigned ✓":"Assign to This Game")+'</button>':'')+
-      '<button type="button" class="hc-btn hc-btn-small hc-btn-ghost" data-regular-revoke="'+esc(r.id)+'">Revoke</button>'+
-      '</div></div>').join(""):
-      '<p>No regular statkeepers yet. Create one below, and send the setup link once.</p>';
-    host.querySelectorAll("[data-regular-assign]").forEach(b=>b.onclick=async()=>{
-      b.disabled=true;
-      const {error}=await SB.rpc("assign_hardcourt_regular_statkeeper",{
-        p_id:b.dataset.regularAssign,p_game_id:state.cloudGameId
-      });
-      if(error){created.textContent="Assignment failed: "+error.message;b.disabled=false;return}
-      created.textContent="Assigned. The next time they open or refresh Hardcourt on their iPad, this game will appear.";
-      await refresh();
-    });
-    host.querySelectorAll("[data-regular-revoke]").forEach(b=>b.onclick=async()=>{
-      if(!confirm("Revoke this parent's regular statkeeper access? They will no longer be able to open assigned games."))return;
-      b.disabled=true;
-      const {error}=await SB.rpc("revoke_hardcourt_regular_statkeeper",{p_id:b.dataset.regularRevoke});
-      if(error){created.textContent="Could not revoke access: "+error.message;b.disabled=false;return}
-      created.textContent="Access revoked.";await refresh();
-    });
-  }
-  $("regularStatkeeperCreate").onclick=async()=>{
-    const name=$("regularStatkeeperName").value.trim();
-    if(!name){created.textContent="Enter the parent's name first.";return}
-    const btn=$("regularStatkeeperCreate");btn.disabled=true;
-    try{
-      const {data,error}=await SB.rpc("create_hardcourt_regular_statkeeper",{
-        p_team_id:state.cloudTeamId,p_label:name
-      });
-      if(error)throw error;
-      const row=Array.isArray(data)?data[0]:data;
-      if(!row?.token)throw Error("The one-time connection could not be created.");
-      const code=String(row.token).toUpperCase().match(/.{1,4}/g).join("-");
-      const url=new URL(location.pathname,location.origin);
-      url.searchParams.set("regularStatkeeper",row.token);
-      const message="Set up your regular "+state.team+" Hardcourt statkeeper iPad once. Open this link: "+url.toString()+
-        "\nIf you use the Home Screen app, tap 'Connect Regular Statkeeper' and enter this private connection code: "+code+
-        "\nKeep the code private; it gives access to games I assign you.";
-      created.innerHTML='<p><b>Connection created for '+esc(name)+'.</b> Share this setup link and code only with that parent. This code stays active until you revoke it.</p>'+
-        '<label>iPad connection code<input readonly id="hcRegularCode"></label>'+
-        '<label>Setup link<input readonly id="hcRegularUrl"></label>'+
-        '<button id="hcRegularShare" type="button" class="primary">Text / Share Setup</button>'+
-        '<button id="hcRegularCopy" type="button" class="choice">Copy Setup Message</button>'+
-        '<p>On the parent’s iPad: add Hardcourt to the Home Screen, launch the installed app, and if the connection did not carry over, enter this code once.</p>';
-      $("hcRegularCode").value=code;$("hcRegularUrl").value=url.toString();
-      $("hcRegularShare").onclick=async()=>{
-        if(navigator.share){
-          try{await navigator.share({title:"Hardcourt Regular Statkeeper",text:message});return}
-          catch(e){if(e?.name==="AbortError")return}
-        }
-        try{await navigator.clipboard.writeText(message);$("hcRegularShare").textContent="Copied — Paste Into Text"}
-        catch(_){$("hcRegularCode").select();$("hcRegularShare").textContent="Select and Copy Code"}
-      };
-      $("hcRegularCopy").onclick=async()=>{
-        try{await navigator.clipboard.writeText(message);$("hcRegularCopy").textContent="Copied"}
-        catch(_){$("hcRegularCode").select();$("hcRegularCopy").textContent="Select and Copy Code"}
-      };
-      await refresh();
-    }catch(e){created.textContent=e?.message||"Could not create regular statkeeper."}
-    finally{btn.disabled=false}
-  };
-  await refresh();
-}
-
-function connectRegularStatkeeper(){
-  openModal("Connect Regular Statkeeper",
-    '<p>Only do this once on the iPad where you’ll keep stats. Ask your team owner for the private connection code, then open Hardcourt from this iPad’s Home Screen each week.</p>'+
-    '<label>Connection code<input id="hcRegularConnectCode" autocapitalize="characters" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>'+
-    '<button id="hcRegularConnectSave" type="button" class="primary">Connect This iPad</button>'+
-    '<p id="hcRegularConnectError"></p>');
-  $("hcRegularConnectSave").onclick=async()=>{
-    const code=($("hcRegularConnectCode").value||"").replace(/[^0-9a-f]/gi,"").toLowerCase();
-    if(!/^[0-9a-f]{24}$/.test(code)){
-      $("hcRegularConnectError").textContent="Enter the complete connection code provided by the team owner.";return;
-    }
-    const btn=$("hcRegularConnectSave");btn.disabled=true;
-    try{
-      if(!SB)throw Error("The app is not connected. Check your internet and try again.");
-      const {error}=await SB.rpc("get_hardcourt_regular_dashboard",{p_token:code});
-      if(error)throw error;
-      localStorage.setItem(HARDCOURT_REGULAR_STORAGE,code);
-      location.assign(location.pathname);
-    }catch(e){$("hcRegularConnectError").textContent=e?.message||"Could not connect this iPad.";btn.disabled=false}
-  };
-}
-
-async function openRegularStatkeeperHome(){
-  if(!HARDCOURT_REGULAR_MODE||!SB)return;
-  if(state.running)stopClock();
-  if(cloudChannel){SB.removeChannel(cloudChannel);cloudChannel=null}
-  if(hardcourtGuestPollTimer){clearInterval(hardcourtGuestPollTimer);hardcourtGuestPollTimer=null}
-  $("setup").classList.add("hidden");$("shell").classList.add("hidden");
-  $("hcRegularDashboard").classList.remove("hidden");
-  document.body.classList.remove("game-active","needs-landscape","needs-portrait");
-  closeModal();
-  const status=$("hcRegularGameStatus"),keep=$("hcRegularKeepStats");
-  keep.disabled=true;keep.classList.add("hidden");
-  status.textContent="Checking your assigned games…";
-  const {data,error}=await SB.rpc("get_hardcourt_regular_dashboard",{p_token:HARDCOURT_REGULAR_TOKEN});
-  if(error||!data){
-    $("hcRegularTeamName").textContent="Regular Statkeeper";
-    status.textContent=error?.message||"Connection could not be verified. Ask your team owner to check access.";
-    return;
-  }
-  $("hcRegularTeamName").textContent=data.team_name||"Hardcourt";
-  $("hcRegularParentName").textContent="Connected: "+(data.label||"Regular statkeeper");
-  if(data.game_id){
-    status.textContent="Assigned game: "+(data.team_name||"Your team")+" vs "+(data.opponent_name||"Opponent");
-    keep.disabled=false;keep.classList.remove("hidden");
-  }else status.textContent=data.last_game_finalized?
-    "Your last game is finalized. Open this app again after your team owner assigns the next game.":
-    "No game assigned yet. Ask your team owner to assign the next game, then tap Refresh.";
-}
 async function inviteHelper(){
   if(!cloudUser)return openAccount();
   if(state.helperMode){openModal("Game access","Only the team owner can invite another statkeeper.");return}
   if(!state.cloudGameId){
-    openModal("Create a Game First","<p>Open a game first, then invite someone from Team &amp; Sharing. The game can already be underway.</p>");
-    return;
-  }
-  if(state.gameFinalized){
-    openModal("Game Finalized","<p>This game is finalized. Start a new game before inviting a statkeeper.</p>");
+    openModal("Create a Game First","<p>Go to Game Setup and tap <b>Create & Open Game</b>. You can invite a statkeeper from the game’s <b>Team & Sharing</b> menu afterward.</p>");
     return;
   }
   openModal("Invite Game Statkeeper",
-    '<p>Share a one-tap link for <b>'+esc(state.team)+' vs '+esc(state.opp||"Opponent")+'</b>. The recipient opens Hardcourt directly from your text, without creating an account or entering a password.</p>'+
-    '<p>This link grants statkeeping access to this game only and expires after 48 hours. Send it only to the person you trust to record the game.</p>'+
-    '<button id="createHelperLink" class="primary" type="button">Create One-Tap Statkeeper Link</button><div id="helperResult"></div>');
+    '<p>Send an email-locked link for <b>'+esc(state.team)+'</b> vs <b>'+esc(state.opp||"Opponent")+'</b>. The recipient signs in with their own email and can record this game, not manage your team.</p>'+
+    '<label>Substitute’s email<input id="helperEmail" type="email" autocomplete="email" placeholder="statkeeper@example.com"></label>'+
+    '<button id="createHelperLink" class="primary">Generate Secure Invitation</button><div id="helperResult"></div>');
   $("createHelperLink").onclick=async()=>{
-    const btn=$("createHelperLink");btn.disabled=true;btn.textContent="Creating secure link…";
-    try{
-      // Existing scoped, expiring quick-link RPC. No recipient email needed.
-      const {data,error}=await SB.rpc("create_game_statkeeper_quick_invite",{
-        p_game_id:state.cloudGameId,p_expires_hours:48
-      });
-      if(error)throw error;
-      const row=Array.isArray(data)?data[0]:data;
-      if(!row?.token)throw Error("The statkeeper link was not created.");
-      const url=new URL(location.pathname,location.origin);
-      url.searchParams.set("hardcourtGuest",row.token);
-      const shareUrl=url.toString();
-      $("helperResult").innerHTML=
-        '<p><b>Link ready.</b> Send this to your statkeeper. It opens this game, without manual sign-in, and expires in 48 hours.</p>'+
-        '<input id="helperLink" readonly aria-label="Statkeeper invitation link">'+
-        '<button id="shareHelperLink" type="button" class="primary">Text / Share Link</button>'+
-        '<button id="copyHelperLink" type="button" class="choice">Copy Link</button>';
-      $("helperLink").value=shareUrl;
-      $("shareHelperLink").onclick=async()=>{
-        if(navigator.share){
-          try{await navigator.share({title:"Hardcourt Statkeeper",
-            text:"Help keep stats for "+state.team+" vs "+(state.opp||"Opponent"),
-            url:shareUrl});return}
-          catch(e){if(e?.name==="AbortError")return}
-        }
-        try{
-          await navigator.clipboard.writeText(shareUrl);
-          $("shareHelperLink").textContent="Link Copied — Paste into Text";
-        }catch(_){
-          $("helperLink").select();$("shareHelperLink").textContent="Select and Copy Link";
-        }
-      };
-      $("copyHelperLink").onclick=async()=>{
-        try{
-          if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(shareUrl);
-          else{$("helperLink").select();document.execCommand("copy")}
-          $("copyHelperLink").textContent="Copied";
-        }catch(_){$("helperLink").select();$("copyHelperLink").textContent="Select and Copy Link";}
-      };
-      btn.classList.add("hidden");
-    }catch(e){
-      $("helperResult").textContent=e?.message||"Could not create the statkeeper link.";
-    }finally{btn.disabled=false;btn.textContent="Create One-Tap Statkeeper Link";}
+    const email=$("helperEmail").value.trim().toLowerCase();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){$("helperResult").textContent="Enter the substitute’s actual email address.";return}
+    $("createHelperLink").disabled=true;
+    const {data,error}=await SB.rpc("create_game_statkeeper_invite",{
+      p_game_id:state.cloudGameId,p_email:email,p_expires_days:3
+    });
+    $("createHelperLink").disabled=false;
+    if(error){$("helperResult").textContent=error.message;return}
+    const row=Array.isArray(data)?data[0]:data;
+    if(!row?.token){$("helperResult").textContent="Invitation could not be generated. Please retry.";return}
+    const url=location.origin+location.pathname+"?gameStatkeeperInvite="+encodeURIComponent(row.token);
+    $("helperResult").innerHTML='<p>Send this link to <b>'+esc(email)+'</b>. It is single-recipient and expires after three days.</p>'+
+      '<input id="helperLink" readonly><button id="copyHelperLink" class="choice">Copy Invitation Link</button>';
+    $("helperLink").value=url;
+    $("copyHelperLink").onclick=async()=>{
+      try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(url);
+        else{$("helperLink").select();document.execCommand("copy");}
+        $("copyHelperLink").textContent="Copied";
+      }catch(_){$("helperLink").select();$("copyHelperLink").textContent="Select and copy the link above";}
+    };
   };
 }
 async function redeemInviteFromUrl(){
@@ -349,7 +153,7 @@ async function redeemInviteFromUrl(){
   const token=u.searchParams.get("gameStatkeeperInvite");
   if(!token)return false;
   const {data,error}=await SB.rpc("redeem_game_statkeeper_invite",{p_token:token});
-  if(error){openModal("Statkeeper Invitation Issue",'<p>'+esc(error.message)+'</p><p>The link may be expired, already claimed on another device, or revoked by the team owner.</p>');return true;}
+  if(error){openModal("Statkeeper Invitation Issue",'<p>'+esc(error.message)+'</p><p>Check that you signed in using the email address the invitation was sent to.</p>');return true;}
   const row=Array.isArray(data)?data[0]:data;
   if(!row?.game_id){openModal("Invitation Issue","The invitation did not include a game.");return true;}
   archiveGame(); // Leave any previous local game in its existing backup.
@@ -358,77 +162,8 @@ async function redeemInviteFromUrl(){
   state.events=[];state.minutes={};state.active=[];
   const opened=await openCloudGame(row.game_id,true);
   if(!opened)return true;
-  u.searchParams.delete("gameStatkeeperInvite");u.searchParams.delete("quick");history.replaceState({},"",u);
+  u.searchParams.delete("gameStatkeeperInvite");history.replaceState({},"",u);
   return true;
-}
-
-async function openHardcourtSharedGame(){
-  if(!SB||!HARDCOURT_GUEST_TOKEN)return false;
-  cloudLoading=true;
-  try{
-    // Token grants one-game access without creating any account or auth session.
-    const {data,error}=await SB.rpc("get_hardcourt_shared_game",{p_token:HARDCOURT_GUEST_TOKEN});
-    if(error||!data?.game||!Array.isArray(data.players))
-      throw error||Error("The statkeeper link did not return a game and roster.");
-    const g=data.game,t=data.team||{},config=g.hardcourt||{};
-    const sameGame=state.gameId===g.id&&state.cloudGameId===g.id;
-    if(!sameGame&&state.events?.some(e=>e.syncState!=="synced")){
-      cloudLoading=false;
-      try{
-        await syncCloudEvents();
-        if(state.events.some(e=>e.syncState!=="synced"))
-          throw Error("This iPad still has unsynced stats from its previous game. Reconnect and sync those before changing games.");
-      }finally{cloudLoading=true}
-    }
-    if(!sameGame){
-      archiveGame();
-      state.events=[];state.minutes={};state.active=[];
-    }
-    state.helperMode=true;state.cloudGameOwner=false;state.cloudOwnerUserId=null;
-    state.cloudGameId=g.id;state.gameId=g.id;state.cloudSeasonId=g.season_id;
-    state.gameFinalized=false;
-    state.team=t.name||"Basketball Team";state.grade=t.grade||"";
-    state.primary=t.primary||"#111111";state.accent=t.accent||"#39a852";
-    state.teamLogo=t.logo||"";state.opp=g.opponent_name||"Opponent";
-    state.gameType=g.game_type==="playoff"?"playoffs":g.game_type==="preseason"?"preseason":"regular";
-    state.gameDate=g.game_date||null;state.gameLocation=g.location_type||"home";
-    state.gameStartedAt=Date.parse(g.started_at||g.created_at||"")||Date.now();
-    state.periods=config.periods===2?2:4;
-    state.periodMinutes=Math.max(1,Number(config.periodMinutes)||8);
-    state.foulLimit=Math.max(1,Number(config.foulLimit)||5);
-    state.bonusRule=config.bonusRule||"none";
-    state.timeoutMode=config.timeoutMode||"game";
-    state.timeoutCount=Number.isFinite(Number(config.timeoutCount))?Number(config.timeoutCount):3;
-    state.otMinutes=Math.max(1,Number(config.otMinutes)||3);
-    if(!sameGame){
-      state.period=Math.max(1,Number(g.current_quarter||1));
-      state.clockMs=state.periodMinutes*60000;
-      state.offenseRight=typeof config.offenseRight==="boolean"?config.offenseRight:true;
-      state.timeoutsUs=state.timeoutCount;state.timeoutsOpp=state.timeoutCount;
-    }
-    roster=data.players.map(p=>({
-      id:p.id,cloudId:p.id,num:p.jersey_number,name:p.name,headshot:""
-    }));
-    if(roster.length<5)throw Error("The assigned game does not have at least five players.");
-    refreshCloudPlayerMap();
-    if(!sameGame||state.active.length!==5){
-      const ids=(config.starters||[]).map(id=>roster.find(p=>p.cloudId===id)?.id).filter(Boolean);
-      state.active=ids.length===5?ids:roster.slice(0,5).map(p=>p.id);
-    }
-    // Existing on-device events remain intact until their IDs appear in cloud.
-    const rows=Array.isArray(data.events)?data.events:[];
-    mergeRemoteEvents(rows);
-    applyProfileToSetup();setupRoster();startUI();
-    showView("gameView","game");
-    startCloudRealtime();save(true);updateCloudStatus();
-    return true;
-  }catch(e){
-    console.warn("Hardcourt shared-link load",e);
-    openModal("Statkeeper Link Issue",
-      "<p>"+esc(e?.message||"Could not open this game")+"</p>"+
-      "<p>Ask the team owner for a new link if this one has expired or the game has ended.</p>");
-    return false;
-  }finally{cloudLoading=false;void syncCloudEvents();}
 }
 async function openCloudGame(gameId,helper=false){
   if(!SB||!cloudUser||!gameId)return false;
@@ -626,31 +361,14 @@ async function savePreparedGameConfiguration(){
 function mergeRemoteEvents(rows){let changed=false;for(const r of rows||[]){const existing=state.events.find(e=>e.id===r.id);if(r.deleted_at){if(existing){state.events=state.events.filter(e=>e.id!==r.id);changed=true}continue}if(existing){const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);existing.payload=payload;existing.period=r.period;existing.clockMs=r.clock_ms;existing.syncState="synced";changed=true;continue;}const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);if(r.event_type==="lineup"&&payload.lineup?.length===5)state.active=[...payload.lineup];if(r.event_type==="overtime_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_stop"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}state.events.push({id:r.id,type:r.event_type,period:r.period,clockMs:r.clock_ms,payload,createdAt:r.client_created_at,syncState:"synced"});changed=true}if(changed){save(true);render()}}
 async function pullCloudEvents(){
   if(!SB||!state.cloudGameId)return false;
-  if(HARDCOURT_GUEST_TOKEN){
-    const {data,error}=await SB.rpc("get_hardcourt_shared_game",{p_token:HARDCOURT_GUEST_TOKEN});
-    if(error||!data?.game){
-      lastCloudSyncError=error?.message||"The shared game is no longer available.";
-      if(hardcourtGuestPollTimer){clearInterval(hardcourtGuestPollTimer);hardcourtGuestPollTimer=null}
-      updateCloudStatus();return false;
-    }
-    mergeRemoteEvents(data.events||[]);
-    return true;
-  }
   const {data,error}=await SB.from("hardcourt_events").select("*")
     .eq("game_id",state.cloudGameId).is("deleted_at",null).order("client_created_at");
   if(error){lastCloudSyncError=error.message;console.warn("Hardcourt cloud read",error.message);return false}
   mergeRemoteEvents(data);return true;
 }
-function startCloudRealtime(){
-  if(!SB||!state.cloudGameId)return;
-  if(HARDCOURT_GUEST_TOKEN){
-    if(hardcourtGuestPollTimer)clearInterval(hardcourtGuestPollTimer);
-    hardcourtGuestPollTimer=setInterval(()=>{if(!document.hidden)void pullCloudEvents()},10000);
-    return;
-  }
-  if(cloudChannel)SB.removeChannel(cloudChannel);cloudChannel=SB.channel("hardcourt-"+state.cloudGameId).on("postgres_changes",{event:"*",schema:"public",table:"hardcourt_events",filter:"game_id=eq."+state.cloudGameId},p=>mergeRemoteEvents([p.new||p.old])).subscribe();pullCloudEvents()}
+function startCloudRealtime(){if(!SB||!state.cloudGameId)return;if(cloudChannel)SB.removeChannel(cloudChannel);cloudChannel=SB.channel("hardcourt-"+state.cloudGameId).on("postgres_changes",{event:"*",schema:"public",table:"hardcourt_events",filter:"game_id=eq."+state.cloudGameId},p=>mergeRemoteEvents([p.new||p.old])).subscribe();pullCloudEvents()}
 async function syncCloudEvents(){
-  if(!SB||(!cloudUser&&!HARDCOURT_GUEST_TOKEN)||cloudLoading)return false;
+  if(!SB||!cloudUser||cloudLoading)return false;
   if(cloudSyncRunning){cloudSyncRequested=true;return false}
   if(!state.events?.some(e=>e.syncState!=="synced"))return true;
   cloudSyncRunning=true;let allOkay=true;
@@ -672,18 +390,11 @@ async function syncCloudEvents(){
         if(ids.length!==payload.lineup.length){lastCloudSyncError="One or more lineup players are not synced";allOkay=false;break}
         payload.cloudLineup=ids;
       }
-      const createdAt=new Date(typeof e.createdAt==="string"?e.createdAt:Number(e.createdAt||Date.now())).toISOString();
-      const {error}=HARDCOURT_GUEST_TOKEN
-        ?await SB.rpc("sync_hardcourt_shared_event",{
-          p_token:HARDCOURT_GUEST_TOKEN,p_id:e.id,p_event_type:e.type,
-          p_period:e.period,p_clock_ms:e.clockMs,p_payload:payload,
-          p_client_id:state.clientId,p_client_created_at:createdAt
-        })
-        :await SB.rpc("sync_hardcourt_event",{
-          p_id:e.id,p_game_id:state.cloudGameId,p_event_type:e.type,
-          p_period:e.period,p_clock_ms:e.clockMs,p_payload:payload,
-          p_client_id:state.clientId,p_client_created_at:createdAt
-        });
+      const {error}=await SB.rpc("sync_hardcourt_event",{
+        p_id:e.id,p_game_id:state.cloudGameId,p_event_type:e.type,
+        p_period:e.period,p_clock_ms:e.clockMs,p_payload:payload,
+        p_client_id:state.clientId,p_client_created_at:new Date(typeof e.createdAt==="string"?e.createdAt:Number(e.createdAt||Date.now())).toISOString()
+      });
       if(error){
         lastCloudSyncError=error.message;console.warn("Hardcourt event sync",error.message);
         allOkay=false;break;
@@ -691,7 +402,7 @@ async function syncCloudEvents(){
       e.syncState="synced";
     }
     if(allOkay)lastCloudSyncError="";
-    try{localStorage.setItem(HARDCOURT_STORAGE_KEY,JSON.stringify({...state,running:false,lastTick:null,roster}))}catch(_){}
+    try{localStorage.setItem("hardcourt-alpha",JSON.stringify({...state,running:false,lastTick:null,roster}))}catch(_){}
     return allOkay;
   }finally{
     cloudSyncRunning=false;updateCloudStatus();
@@ -703,7 +414,7 @@ function save(force=false){
   const now=Date.now();
   if(!force&&state.running&&now-lastSave<1200)return;
   lastSave=now;archiveGame();
-  try{localStorage.setItem(HARDCOURT_STORAGE_KEY,JSON.stringify({...state,running:false,lastTick:null,roster}))}
+  try{localStorage.setItem("hardcourt-alpha",JSON.stringify({...state,running:false,lastTick:null,roster}))}
   catch(e){console.warn("Hardcourt local save limit reached",e);lastCloudSyncError="Device storage is full; free space without clearing Hardcourt data."}
   if(!cloudLoading&&state.events?.some(e=>e.syncState!=="synced"))void syncCloudEvents();
 }
@@ -761,10 +472,6 @@ function setupRoster(){
 
 // Gridiron-style administrative navigation; the basketball game screen stays independent.
 function returnToTeamDashboard(page="games"){
-  if(HARDCOURT_REGULAR_MODE){
-    if(state.running)stopClock();
-    save(true);void openRegularStatkeeperHome();return;
-  }
   // Returning to the dashboard must not clear the current game or its stats.
   if(state.running)stopClock();
   archiveGame();
@@ -1145,7 +852,7 @@ function colorIsLight(hex){
   const lum=(0.2126*r+0.7152*g+0.0722*b)/255;
   return lum>.64;
 }
-function startUI(){if(roster.length<5){$("setupError").textContent="Add five roster players before opening a game.";return}$("hcRegularDashboard")?.classList.add("hidden");$("setup").classList.add("hidden");$("shell").classList.remove("hidden");document.body.classList.add("game-active");document.documentElement.style.setProperty("--primary",state.primary||"#111");document.documentElement.style.setProperty("--accent",state.accent||"#39a852");document.body.classList.toggle("accent-light",colorIsLight(state.accent||"#39a852"));$("homeLabel").textContent=state.team||"Our Team";if($("homeMeta"))$("homeMeta").textContent=[state.grade,state.division].filter(Boolean).join(" · ");$("awayLabel").textContent=state.opp||"Opponent";if($("awayMeta"))$("awayMeta").textContent=[state.grade,state.division].filter(Boolean).join(" · ")||"Opponent";$("homeLogo").innerHTML=imgOrInitial(state.teamLogo,state.team);$("awayLogo").innerHTML=imgOrInitial(state.oppLogo,state.opp);$("ourGroupLabel").textContent="OTHER STATS";if($("opponentGroupLabel"))$("opponentGroupLabel").textContent=(state.opp||"OPPONENT").toUpperCase()+" STATS";productHeaders();populateShotFilters();applyDirection();applyHelperMode();render()}
+function startUI(){if(roster.length<5){$("setupError").textContent="Add five roster players before opening a game.";return}$("setup").classList.add("hidden");$("shell").classList.remove("hidden");document.body.classList.add("game-active");document.documentElement.style.setProperty("--primary",state.primary||"#111");document.documentElement.style.setProperty("--accent",state.accent||"#39a852");document.body.classList.toggle("accent-light",colorIsLight(state.accent||"#39a852"));$("homeLabel").textContent=state.team||"Our Team";if($("homeMeta"))$("homeMeta").textContent=[state.grade,state.division].filter(Boolean).join(" · ");$("awayLabel").textContent=state.opp||"Opponent";if($("awayMeta"))$("awayMeta").textContent=[state.grade,state.division].filter(Boolean).join(" · ")||"Opponent";$("homeLogo").innerHTML=imgOrInitial(state.teamLogo,state.team);$("awayLogo").innerHTML=imgOrInitial(state.oppLogo,state.opp);$("ourGroupLabel").textContent="OTHER STATS";if($("opponentGroupLabel"))$("opponentGroupLabel").textContent=(state.opp||"OPPONENT").toUpperCase()+" STATS";productHeaders();populateShotFilters();applyDirection();applyHelperMode();render()}
 // Existing game data stays saved; owners always land on the roster/setup dashboard.
 // Only an explicit Open Game action or redeemed statkeeper invite enters the statkeeping screen.
 function fmt(ms){let s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
@@ -1153,15 +860,7 @@ function accrue(){if(!state.running||!state.lastTick)return;const now=Date.now()
 function startClock(){if(!state.running&&state.clockMs>0){state.running=true;state.lastTick=Date.now();state.events.push(createEvent("clock_start",{lineup:[...state.active]},state));timer=setInterval(()=>{accrue();render()},250);render()}}function stopClock(){if(state.running){accrue();state.running=false;state.lastTick=null;state.events.push(createEvent("clock_stop",{lineup:[...state.active]},state));clearInterval(timer);save();render()}}$("startClock").onclick=startClock;$("stopClock").onclick=stopClock;
 function render(){const d=derive(state.events,roster);renderSecondary(d);$("homeScore").textContent=d.us;$("awayScore").textContent=d.them;$("clock").textContent=fmt(state.clockMs);$("periodLabel").textContent=(state.period>(state.periods||4)?"OT"+(state.period-(state.periods||4)):(state.periods===2?"H":"Q")+state.period);$("gameMeta").textContent="Fouls "+teamFoulCount("us")+"–"+teamFoulCount("opp")+" · TO "+(state.timeoutsUs??state.timeoutCount??3)+"–"+(state.timeoutsOpp??state.timeoutCount??3);$("fastBtn").classList.toggle("armed",state.fast);if($("gameClockBtn")){$("gameClockBtn").classList.toggle("running",state.running);$("gameClockBtn").innerHTML=state.running?"Ⅱ <small>Stop Clock</small>":"▶ <small>Start Clock</small>"}$("startClock").classList.toggle("clock-active",state.running);$("stopClock").classList.toggle("clock-active",!state.running);$("nextPeriod").classList.toggle("period-ready",state.clockMs<=0);$("nextPeriod").textContent=state.clockMs<=0&&state.period>=(state.periods||4)&&d.us===d.them?"Start Overtime":"Next Period";$("activeFive").innerHTML=state.active.map(id=>{const p=roster.find(x=>x.id===id),s=d.players[id],pf=s.pf||0,limit=state.foulLimit||5,fc=pf>=limit?"pf-out":pf===limit-1?"pf-danger":pf===limit-2?"pf-warn":"pf-ok";return'<button class="player-tile '+fc+'">#'+p.num+" "+p.name+"<small>"+s.pts+" pts · "+fmt(state.minutes[id]||0)+" · "+pf+" PF</small></button>"}).join("");save()}
 function chainId(){return globalThis.crypto?.randomUUID?.()||"chain-"+Date.now()}
-async function cloudDeleteEvents(events){
-  if(!SB||(!cloudUser&&!HARDCOURT_GUEST_TOKEN)||!state.cloudGameId)return;
-  for(const e of events.filter(x=>x.syncState==="synced")){
-    const {error}=HARDCOURT_GUEST_TOKEN
-      ?await SB.rpc("delete_hardcourt_shared_event",{p_token:HARDCOURT_GUEST_TOKEN,p_id:e.id})
-      :await SB.rpc("delete_hardcourt_event",{p_id:e.id});
-    if(error){lastCloudSyncError=error.message;updateCloudStatus();}
-  }
-}
+async function cloudDeleteEvents(events){if(!SB||!cloudUser||!state.cloudGameId)return;for(const e of events.filter(x=>x.syncState==="synced"))await SB.rpc("delete_hardcourt_event",{p_id:e.id})}
 function undoLastChain(){const last=state.events.at(-1);if(!last)return;const chain=last.payload?.chainId,removed=state.events.filter(e=>chain?e.payload?.chainId===chain:e.id===last.id);state.events=state.events.filter(e=>!removed.includes(e));cloudDeleteEvents(removed);render();save(true)}
 $("fastBtn").onclick=()=>{state.fast=!state.fast;render()};$("undoBtn").onclick=undoLastChain;
 const court=$("court");court.onclick=e=>{if(e.target.closest(".overlay,.controls,.offense-tools,.game-manage,.fast-wrap,.offense-hint,.game-menu-trigger,.side-switch,.opponent-quick"))return;const r=court.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;const inActiveZone=state.offenseRight?x>=.64:x<=.36;if(!inActiveZone)return;shotPopup(x,y,e.clientX-r.left,e.clientY-r.top)};
@@ -1192,7 +891,7 @@ const hardcourtAdminModalTitles=new Set([
   "Saved Basketball Games","Game History","Saved Games",
   "Invitation Issue","Statkeeper Invitation Issue",
   "Could Not Open Game","Roster Locked","Roster",
-  "Unsynced Basketball Stats","Finalize Basketball Game","Game Finalized","Statkeeper Link Issue","Shared Statkeeper",
+  "Unsynced Basketball Stats","Finalize Basketball Game","Game Finalized",
   "Game Access","Team Settings"
 ]);
 function openModal(t,b){
@@ -1487,12 +1186,6 @@ async function initCloud(){
   if(await initViewerMode())return;
   if(!window.supabase?.createClient)return;
   SB=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,hardcourtAuthOptions);
-  if(HARDCOURT_REGULAR_MODE){
-    const u=new URL(location.href);
-    u.searchParams.delete("regularStatkeeper");history.replaceState({},"",u);
-    await openRegularStatkeeperHome();return;
-  }
-  if(HARDCOURT_GUEST_TOKEN){await openHardcourtSharedGame();return;}
   SB.auth.onAuthStateChange((event,session)=>{
     const prev=cloudUser?.id||null;cloudUser=session?.user||null;updateCloudStatus();
     if(!cloudUser){lastHardcourtBootUser=null;return}
@@ -1502,42 +1195,10 @@ async function initCloud(){
   const {data}=await SB.auth.getSession();cloudUser=data?.session?.user||null;
   updateCloudStatus();
   if(cloudUser){await bootstrapHardcourt();void syncCloudEvents();}
-  else {
-    const query=new URL(location.href).searchParams;
-    if(query.has("gameStatkeeperInvite")&&query.get("quick")==="1"){
-      // A link opens the existing statkeeping app with a temporary,
-      // anonymous Supabase session. No account details or password required.
-      try{
-        const {data,error}=await SB.auth.signInAnonymously();
-        if(error)throw error;
-        cloudUser=data?.user||data?.session?.user||null;
-        if(!cloudUser)throw Error("The temporary statkeeper session could not be created.");
-        await bootstrapHardcourt();
-      }catch(e){
-        console.warn("Hardcourt one-tap invitation",e);
-        openModal("Statkeeper Invitation Issue",
-          "<p>Could not open the one-tap statkeeper session. No game statistics were changed.</p>"+
-          "<p>"+esc(e?.message||"Ask the team owner to check the invitation.")+"</p>");
-      }
-    }else if(query.has("gameStatkeeperInvite"))openAccount();
-  }
+  else if(new URL(location.href).searchParams.has("gameStatkeeperInvite"))openAccount();
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui77",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui77-reloaded")){sessionStorage.setItem("ui77-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui79",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui79-reloaded")){sessionStorage.setItem("ui79-reloaded","1");location.reload()}})}catch(e){}});
 
-$("hcManageRegularStatkeepers")?.addEventListener("click",()=>void manageRegularStatkeepers());
-$("hcRegularConnect")?.addEventListener("click",connectRegularStatkeeper);
-$("hcRegularRefresh")?.addEventListener("click",()=>void openRegularStatkeeperHome());
-$("hcRegularKeepStats")?.addEventListener("click",()=>void openHardcourtSharedGame());
-$("hcRegularDisconnect")?.addEventListener("click",()=>{
-  if(!confirm("Disconnect this iPad from regular statkeeping? You can reconnect using your original setup code."))return;
-  if(state.running)stopClock();
-  localStorage.removeItem(HARDCOURT_REGULAR_STORAGE);
-  location.assign(location.pathname);
-});
-document.addEventListener("visibilitychange",()=>{
-  if(!document.hidden&&HARDCOURT_REGULAR_MODE&&!$("hcRegularDashboard")?.classList.contains("hidden"))
-    void openRegularStatkeeperHome();
-});
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
