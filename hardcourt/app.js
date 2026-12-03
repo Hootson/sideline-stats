@@ -287,12 +287,15 @@ async function redeemInviteFromUrl(){
   }
   const row=Array.isArray(data)?data[0]:data;
   if(!row?.game_id){openModal("Invitation Issue","The invitation did not include a game.");return true;}
-  archiveGame(); // Leave any previous local game in its existing backup.
-  state.helperMode=true;state.cloudOwnerUserId=null;state.cloudTeamId=row.team_id;state.cloudSeasonId=row.season_id;
-  state.cloudGameId=row.game_id;state.gameId=row.game_id;state.team=row.team_name;state.opp=row.opponent_name;
-  state.events=[];state.minutes={};state.active=[];state.startingFive=[];
+  // Preserve the previous game's ID, start time, and unsynced events until the
+  // target is verified. Replacing its IDs first made a different game look like
+  // a local resume and inherited the previous device's remaining clock.
+  archiveGame();
   const opened=await openCloudGame(row.game_id,true);
   if(!opened)return true;
+  state.cloudOwnerUserId=null;state.cloudTeamId=row.team_id;state.cloudSeasonId=row.season_id;
+  state.team=row.team_name||state.team;state.opp=row.opponent_name||state.opp;
+  applyProfileToSetup();render();save(true);updateCloudStatus();
   sessionStorage.removeItem(HARDCOURT_PENDING_GAME_INVITE);
   u.searchParams.delete("gameStatkeeperInvite");history.replaceState({},"",u);
   return true;
@@ -327,6 +330,19 @@ async function openCloudGame(gameId,helper=false){
     const config=g.current_state?.hardcourt||{};
     if(config.periods===2||config.periods===4)state.periods=config.periods;
     if(Number(config.periodMinutes)>0)state.periodMinutes=config.periodMinutes;
+    // Repair an already-opened statkeeper invite that inherited the clock and
+    // start timestamp from an older game. Only repair untouched Q1 games.
+    // Once a single event or playing-time tick exists, preserve the live clock.
+    const serverStartedAt=Date.parse(g.started_at||g.created_at||"")||Date.now();
+    const hasLocalActivity=(state.events?.length||0)>0||
+      Object.values(state.minutes||{}).some(ms=>Number(ms)>0);
+    if(keepLocal&&helper&&!state.gameFinalized&&
+       Number(g.current_quarter||1)===1&&Number(state.period||1)===1&&
+       !hasLocalActivity&&!state.running&&
+       Math.abs(Number(state.gameStartedAt||0)-serverStartedAt)>60000){
+      state.clockMs=state.periodMinutes*60000;
+      state.gameStartedAt=serverStartedAt;
+    }
     if(Number(config.foulLimit)>0)state.foulLimit=config.foulLimit;
     if(config.bonusRule)state.bonusRule=config.bonusRule;
     if(config.timeoutMode)state.timeoutMode=config.timeoutMode;
@@ -1615,7 +1631,7 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui83",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui83-reloaded")){sessionStorage.setItem("ui83-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui84",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui84-reloaded")){sessionStorage.setItem("ui84-reloaded","1");location.reload()}})}catch(e){}});
 
 document.querySelectorAll("[data-hc-join-statkeeper]").forEach(b=>b.addEventListener("click",openJoinStatkeeperInvite));
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
