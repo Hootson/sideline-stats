@@ -1119,6 +1119,230 @@ function renderLineupAnalytics(){
  host.innerHTML='<div class="analytics-section-intro"><span>↕</span><div><small>PLAYER IMPACT</small><b>On Court vs Off Court</b><p>Visual scoring-margin comparison for every player.</p></div></div><div class="impact-grid">'+(lineupEvents.length?rows.map(x=>'<article class="impact-card"><header><span class="impact-avatar">'+imgOrInitial(x.p.headshot,x.p.name)+'</span><div><b>#'+x.p.num+' '+x.p.name+'</b><small>'+fmt(x.min)+' played</small></div><strong class="'+(x.swing>0?"positive":x.swing<0?"negative":"neutral")+'">'+signed(x.swing)+'</strong></header><div class="impact-comparison"><label><span>ON</span><i><em class="on" style="width:'+Math.max(3,Math.abs(x.onDiff)/max*100)+'%"></em></i><b>'+signed(x.onDiff)+'</b></label><label><span>OFF</span><i><em class="off" style="width:'+Math.max(3,Math.abs(x.offDiff)/max*100)+'%"></em></i><b>'+signed(x.offDiff)+'</b></label></div></article>').join(""):analyticsEmpty("Player impact appears once lineup-based scoring has been recorded."))+'</div>';
 }
 function renderSecondary(d){if(!$("statsBody"))return;const scoped=derive(scopeEvents(),roster),scopedMinutes=scopeMinutes();const timeMinutes=scopeMinutes(state.timeScope||"game"),timeGames=scopeGames(state.timeScope||"game"),timeAvail=(state.timeScope||"game")==="game"?elapsedGameMs():timeGames.reduce((n,g)=>n+(g.elapsedMs||Math.max(...Object.values(g.minutes||{}),0)),0);document.querySelectorAll("#statsScope button").forEach(x=>x.classList.toggle("active",x.dataset.scope===(state.statsScope||"game")));document.querySelectorAll("#timeScope button").forEach(x=>x.classList.toggle("active",x.dataset.timeScope===(state.timeScope||"game")));$("rosterCards").innerHTML=roster.map(p=>'<div class="card"><span class="avatar">'+imgOrInitial(p.headshot,p.name)+'</span><div><b>#'+p.num+" "+p.name+"</b><br><small>"+(state.active.includes(p.id)?"On court":"Bench")+"</small></div></div>").join("");const elapsed=elapsedGameMs(),expected=elapsed*5,used=Object.values(state.minutes).reduce((a,b)=>a+b,0),bad=(state.timeScope||"game")==="game"&&Math.abs(used-expected)>=1500;$("timeCheck").classList.toggle("hidden",!bad);$("timeCheck").textContent=bad?"⚠ Playing-time totals are out of sync with elapsed game time.":"";$("timeTable").innerHTML=roster.slice().sort((a,b)=>(timeMinutes[b.id]||0)-(timeMinutes[a.id]||0)).map(p=>{const m=timeMinutes[p.id]||0,totalAvail=timeAvail,pct=totalAvail?Math.min(100,Math.round(m/totalAvail*100)):0;return'<div class="time-row"><b>#'+p.num+" "+p.name+"</b><span>"+fmt(m)+"</span><span>"+pct+'%</span><span class="time-bar"><i style="width:'+pct+'%"></i></span></div>'}).join("");$("statsBody").innerHTML=roster.map(p=>{const s=scoped.players[p.id];return'<tr><th data-player="'+p.id+'">#'+p.num+" "+p.name+"</th><td>"+fmt(scopedMinutes[p.id]||0)+"</td><td>"+s.pts+"</td><td>"+s.fgm+"/"+s.fga+"</td><td>"+s.threeM+"/"+s.threeA+"</td><td>"+s.ftM+"/"+s.ftA+"</td><td>"+s.reb+"</td><td>"+s.ast+"</td><td>"+s.stl+"</td><td>"+s.blk+"</td><td>"+s.to+"</td><td>"+s.pf+"</td><td>"+(s.plusMinus>0?"+":"")+s.plusMinus+"</td></tr>"}).join("");const totals=Object.values(scoped.players).reduce((t,s)=>{for(const k of ["pts","fgm","fga","threeM","threeA","ftM","ftA","reb","ast","stl","blk","to","pf"])t[k]=(t[k]||0)+(s[k]||0);return t},{}),totalMin=Object.values(scopedMinutes).reduce((n,v)=>n+v,0),teamDiff=scoped.us-scoped.them;$("statsBody").insertAdjacentHTML("beforeend",'<tr class="team-total"><th>Team Total</th><td>'+fmt(totalMin)+'</td><td>'+totals.pts+'</td><td>'+totals.fgm+'/'+totals.fga+'</td><td>'+totals.threeM+'/'+totals.threeA+'</td><td>'+totals.ftM+'/'+totals.ftA+'</td><td>'+totals.reb+'</td><td>'+totals.ast+'</td><td>'+totals.stl+'</td><td>'+totals.blk+'</td><td>'+totals.to+'</td><td>'+totals.pf+'</td><td>'+(teamDiff>0?"+":"")+teamDiff+'</td></tr>');document.querySelectorAll("[data-player]").forEach(x=>x.onclick=()=>openPlayer(x.dataset.player,scoped));renderLineupAnalytics();renderShotAnalytics()}
+
+// Native portrait stats sharing, matching the Gridiron image-report workflow.
+// All calculations use the active Stats scope; no server updates or finalization.
+function hcShareCanvas(){
+  const canvas=document.createElement("canvas");canvas.width=1080;canvas.height=1920;
+  return canvas;
+}
+function hcShareRound(ctx,x,y,w,h,r,fill){
+  r=Math.min(r,w/2,h/2);
+  ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+}
+function hcShareText(ctx,txt,x,y,size=28,color="#101820",weight=700,align="left",maxWidth=0){
+  ctx.fillStyle=color;ctx.font=String(weight)+" "+size+"px -apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif";
+  ctx.textAlign=align;ctx.textBaseline="alphabetic";
+  let display=String(txt??"");
+  if(maxWidth>0&&ctx.measureText(display).width>maxWidth){
+    while(display.length>1&&ctx.measureText(display+"…").width>maxWidth)display=display.slice(0,-1);
+    display+="…";
+  }
+  ctx.fillText(display,x,y);
+}
+function hcShareColor(value,fallback){
+  return /^#[0-9a-f]{6}$/i.test(String(value||""))?value:fallback;
+}
+async function hcShareLogo(ctx,source,label,x,y,size,bg){
+  hcShareRound(ctx,x,y,size,size,21,bg);
+  if(source){
+    try{
+      const img=await new Promise((resolve,reject)=>{
+        const element=new Image();element.onload=()=>resolve(element);
+        element.onerror=reject;element.src=source;
+      });
+      ctx.save();ctx.beginPath();
+      ctx.moveTo(x+17,y);ctx.arcTo(x+size,y,x+size,y+size,17);
+      ctx.arcTo(x+size,y+size,x,y+size,17);ctx.arcTo(x,y+size,x,y,17);
+      ctx.arcTo(x,y,x+size,y,17);ctx.closePath();ctx.clip();
+      const scale=Math.min((size-16)/img.width,(size-16)/img.height);
+      ctx.drawImage(img,x+(size-img.width*scale)/2,y+(size-img.height*scale)/2,img.width*scale,img.height*scale);
+      ctx.restore();return;
+    }catch(_){}
+  }
+  hcShareText(ctx,String(label||"?").trim().split(/\s+/).map(s=>s[0]).slice(0,2).join("").toUpperCase(),x+size/2,y+size*.64,45,"#13201b",900,"center");
+}
+function hcShareFormatDate(){
+  const date=state.gameDate||state.gameStartedAt;
+  if(!date)return "";
+  try{
+    const parsed=/^\d{4}-\d{2}-\d{2}$/.test(String(date))
+      ?new Date(String(date)+"T12:00:00"):new Date(date);
+    if(!Number.isFinite(parsed.getTime()))return "";
+    return parsed.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+  }catch(_){return ""}
+}
+function hcShareSnapshot(){
+  const events=scopeEvents();
+  if(!events.length)return null;
+  const score=derive(events,roster);
+  const minutes=scopeMinutes();
+  const scope=state.statsScope||"game",game=scope==="game";
+  const players=roster.map(p=>({player:p,stats:score.players[p.id]||{},minutes:minutes[p.id]||0}));
+  const sum=key=>players.reduce((n,row)=>n+(Number(row.stats[key])||0),0);
+  const team={pts:score.us,opp:score.them,fgm:sum("fgm"),fga:sum("fga"),
+    threeM:sum("threeM"),threeA:sum("threeA"),ftM:sum("ftM"),ftA:sum("ftA"),
+    reb:sum("reb"),ast:sum("ast"),stl:sum("stl"),blk:sum("blk"),to:sum("to")};
+  return {score,players,team,scope,game,
+    teamName:state.team||"Our Team",
+    oppName:game?(state.historyPreview?.opponent||state.opp||"Opponent"):"All Opponents",
+    title:game?"GAME STATS":scopeLabel().toUpperCase()+" STATS",
+    status:game?(state.gameFinalized?"FINAL":"GAME SNAPSHOT"):"CUMULATIVE",
+    date:game?hcShareFormatDate():"",
+    pending:game&&!state.historyPreview&&events.some(e=>e.syncState!=="synced")};
+}
+async function hcShareSummaryPage(src){
+  const cv=hcShareCanvas(),c=cv.getContext("2d");
+  const A=hcShareColor(state.accent,"#39a852"),P="#091417",W=cv.width;
+  c.fillStyle="#f3f6f5";c.fillRect(0,0,W,cv.height);
+  c.fillStyle=P;c.fillRect(0,0,W,546);c.fillStyle=A;c.fillRect(0,0,W,13);
+  hcShareText(c,"BLEACHER BUTT STATS",W/2,76,38,"#fff",950,"center");
+  hcShareText(c,"H A R D C O U R T   E D I T I O N",W/2,113,18,A,800,"center");
+  hcShareText(c,src.title,W/2,175,25,"#d5dfdb",900,"center");
+  await hcShareLogo(c,state.teamLogo,src.teamName,62,214,142,"#e8f2ef");
+  if(src.game)await hcShareLogo(c,state.oppLogo,src.oppName,876,214,142,"#e8f2ef");
+  hcShareText(c,src.team.pts,390,345,105,"#fff",950,"center");
+  hcShareText(c,"–",W/2,333,65,A,800,"center");
+  hcShareText(c,src.team.opp,690,345,105,"#fff",950,"center");
+  hcShareText(c,src.teamName,245,414,29,"#fff",900,"center",390);
+  hcShareText(c,src.oppName,835,414,29,"#fff",900,"center",390);
+  hcShareRound(c,W/2-124,450,248,46,19,A);
+  hcShareText(c,src.status,W/2,482,22,"#091417",950,"center");
+  if(src.date)hcShareText(c,src.date,W/2,527,21,"#d4dbd8",700,"center");
+  hcShareText(c,"TEAM PERFORMANCE",51,605,35,P,950);
+  const made=src.team,total=src.team;
+  const pct=(m,a)=>a?Math.round(m/a*100)+"%":"—";
+  const metrics=[
+    ["POINTS",String(made.pts),"Team scoring"],
+    ["FIELD GOALS",pct(made.fgm,total.fga),made.fgm+"/"+total.fga+" made / attempted"],
+    ["REBOUNDS",String(made.reb),"Tracked team rebounds"],
+    ["ASSISTS",String(made.ast),"Tracked assists"]
+  ];
+  metrics.forEach((m,i)=>{
+    const x=50+(i%2)*503,y=635+Math.floor(i/2)*225;
+    hcShareRound(c,x,y,477,205,23,"#ffffff");
+    c.fillStyle=A;c.fillRect(x,y,12,205);
+    hcShareText(c,m[0],x+35,y+45,24,"#47605a",900);
+    hcShareText(c,m[1],x+35,y+124,60,P,950);
+    hcShareText(c,m[2],x+35,y+170,19,"#667b75",700);
+  });
+  hcShareText(c,"SHOOTING BREAKDOWN",51,1131,34,P,950);
+  [["FG",made.fgm,made.fga],["3PT",made.threeM,made.threeA],["FT",made.ftM,made.ftA]].forEach((m,i)=>{
+    const x=50+i*338;
+    hcShareRound(c,x,1166,316,168,19,"#ffffff");
+    hcShareText(c,m[0],x+27,1209,24,"#47605a",950);
+    hcShareText(c,m[1]+"/"+m[2],x+27,1274,43,P,950);
+    hcShareText(c,pct(m[1],m[2]),x+280,1308,23,A,950,"right");
+  });
+  hcShareText(c,"GAME LEADERS",51,1405,34,P,950);
+  const leaders=[["POINTS","pts"],["REBOUNDS","reb"],["ASSISTS","ast"]];
+  leaders.forEach((entry,i)=>{
+    const y=1434+i*118;
+    hcShareRound(c,50,y,980,99,17,"#ffffff");
+    const leaders=src.players.filter(r=>(r.stats[entry[1]]||0)>0).sort((a,b)=>(b.stats[entry[1]]||0)-(a.stats[entry[1]]||0));
+    const top=leaders[0];
+    hcShareText(c,entry[0],72,y+36,20,"#54736a",900);
+    hcShareText(c,top?("#"+top.player.num+" "+top.player.name):"No data",72,y+73,29,P,900,"left",770);
+    hcShareText(c,top?top.stats[entry[1]]:"—",991,y+68,43,A,950,"right");
+  });
+  c.fillStyle=P;c.fillRect(0,1850,W,70);
+  hcShareText(c,src.pending?"LOCAL DRAFT • PENDING SYNC":"BLEACHER BUTT STATS • HARDCOURT",W/2,1894,22,"#e6efea",850,"center");
+  return cv;
+}
+function hcShareSigned(n){return Number(n)>0?"+"+n:String(n||0)}
+function hcShareBoxPage(src,part,pages,chunk){
+  const cv=hcShareCanvas(),c=cv.getContext("2d"),W=cv.width;
+  const A=hcShareColor(state.accent,"#39a852"),P="#091417";
+  c.fillStyle="#f3f6f5";c.fillRect(0,0,W,1920);
+  c.fillStyle=P;c.fillRect(0,0,W,307);c.fillStyle=A;c.fillRect(0,0,W,12);
+  hcShareText(c,"BLEACHER BUTT STATS  /  HARDCOURT",52,77,31,"#fff",950);
+  hcShareText(c,"PLAYER BOX SCORE",52,142,44,"#fff",950);
+  hcShareText(c,src.title+"  •  "+src.status,52,187,23,A,900);
+  hcShareText(c,src.teamName,52,247,30,"#fff",850,"left",540);
+  hcShareText(c,src.team.pts+"  –  "+src.team.opp,1028,251,55,"#fff",950,"right");
+  hcShareText(c,"PAGE "+part+" OF "+pages,52,347,23,"#4c625c",900);
+  hcShareText(c,"PTS  /  FG  /  3PT  /  FT",1028,347,21,"#4c625c",900,"right");
+  const H=114,start=376;
+  chunk.forEach((r,i)=>{
+    const y=start+i*H,p=r.player,s=r.stats;
+    hcShareRound(c,43,y,994,H-7,13,i%2?"#e9f0ed":"#ffffff");
+    hcShareText(c,"#"+p.num+"  "+p.name,65,y+40,30,P,850,"left",375);
+    [["PTS",s.pts],["FG",(s.fgm||0)+"/"+(s.fga||0)],["3PT",(s.threeM||0)+"/"+(s.threeA||0)],
+      ["FT",(s.ftM||0)+"/"+(s.ftA||0)]].forEach((entry,j)=>{
+      const x=[499,647,788,936][j];
+      hcShareText(c,entry[0],x,y+26,17,"#667b75",800,"center");
+      hcShareText(c,entry[1]||0,x,y+66,29,P,950,"center");
+    });
+    const second=[["MIN",fmt(r.minutes)],["REB",s.reb],["AST",s.ast],["STL",s.stl],
+      ["BLK",s.blk],["TO",s.to],["PF",s.pf],["+/-",hcShareSigned(s.plusMinus)]];
+    second.forEach((v,j)=>{
+      const x=65+(j+.5)*119;
+      hcShareText(c,v[0]+" "+(v[1]??0),x,y+95,18,"#526b63",850,"center");
+    });
+  });
+  const t=src.team;
+  hcShareRound(c,43,1683,994,145,20,P);
+  hcShareText(c,"TEAM TOTAL",71,1738,33,"#ffffff",950);
+  hcShareText(c,t.pts+" PTS",1006,1738,43,A,950,"right");
+  hcShareText(c,"FG "+t.fgm+"/"+t.fga+"    3PT "+t.threeM+"/"+t.threeA+
+    "    FT "+t.ftM+"/"+t.ftA+"    REB "+t.reb+"    AST "+t.ast,71,1797,24,"#e9f0ec",850);
+  hcShareText(c,src.pending?"LOCAL DRAFT • PENDING SYNC":"BLEACHER BUTT STATS • HARDCOURT",W/2,1885,21,"#5e716b",800,"center");
+  return cv;
+}
+async function hcShareFile(canvas,name){
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+  if(!blob)throw Error("Could not create the stats image");
+  return new File([blob],name,{type:"image/png"});
+}
+function hcDownloadStatsFile(file){
+  const url=URL.createObjectURL(file);
+  const a=document.createElement("a");a.href=url;a.download=file.name;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function shareHardcourtStats(){
+  const btn=$("hcShareStatsBtn");
+  const snapshot=hcShareSnapshot();
+  if(!snapshot)return openModal("Share Stats","<p>Record some game statistics before creating a report.</p>");
+  if(btn){btn.disabled=true;btn.textContent="Preparing portrait stats…";}
+  try{
+    const clean=(snapshot.teamName||"Team").replace(/[^a-z0-9_-]/gi,"_");
+    const suffix=snapshot.scope==="game"?"game":snapshot.scope;
+    const files=[await hcShareFile(await hcShareSummaryPage(snapshot),
+      clean+"_"+suffix+"_01_summary.png")];
+    const perPage=11,totalPages=Math.max(1,Math.ceil(snapshot.players.length/perPage));
+    for(let i=0;i<totalPages;i++){
+      const rows=snapshot.players.slice(i*perPage,(i+1)*perPage);
+      files.push(await hcShareFile(hcShareBoxPage(snapshot,i+1,totalPages,rows),
+        clean+"_"+suffix+"_"+String(i+2).padStart(2,"0")+"_box_score.png"));
+    }
+    if(navigator.share&&navigator.canShare?.({files})){
+      try{
+        await navigator.share({
+          title:snapshot.teamName+" "+snapshot.title,
+          text:snapshot.game?(snapshot.teamName+" "+snapshot.team.pts+" – "+snapshot.team.opp+" "+snapshot.oppName):snapshot.title,
+          files
+        });
+        return;
+      }catch(error){
+        if(error?.name==="AbortError")return;
+        console.warn("Hardcourt native sharing unavailable",error);
+      }
+    }
+    files.forEach(hcDownloadStatsFile);
+    openModal("Stats Images Saved",
+      "<p>"+files.length+" portrait PNG report images were prepared for saving or sharing. If the iPad does not display downloads, use Safari or the Files app to access them.</p>");
+  }catch(error){
+    console.error("Hardcourt stat share",error);
+    openModal("Share Stats","<p>Could not prepare the stats report. "+esc(error?.message||"Try again.")+"</p>");
+  }finally{
+    if(btn){btn.disabled=false;btn.textContent="↗ Share Portrait Stats";}
+  }
+}
+$("hcShareStatsBtn")?.addEventListener("click",shareHardcourtStats);
+
 function openPlayer(id,d){const p=roster.find(x=>x.id===id),s=d.players[id],sm=scopeMinutes(),shots=scopeEvents().filter(e=>e.type==="shot"&&e.payload.playerId===id),m=shots.filter(e=>e.payload.made).length;$("playerDetail").innerHTML='<div class="player-hero"><span class="avatar">'+imgOrInitial(p.headshot,p.name)+'</span><div><h2>#'+p.num+" "+p.name+'</h2><p>'+scopeLabel()+'</p></div></div><div class="player-kpis">'+[["PTS",s.pts],["MIN",fmt(sm[id]||0)],["REB",s.reb],["AST",s.ast],["TO",s.to],["PF",s.pf],["FG",s.fgm+"/"+s.fga],["3PT",s.threeM+"/"+s.threeA],["FT",s.ftM+"/"+s.ftA],["+/-",(s.plusMinus>0?"+":"")+s.plusMinus]].map(x=>'<div class="kpi"><small>'+x[0]+'</small><b>'+x[1]+"</b></div>").join("")+'</div><h3>Shooting</h3><p>'+m+"/"+shots.length+" · "+(shots.length?Math.round(m/shots.length*100):0)+"%</p>";showView("playerView",null);renderPlayerCourt(shots)}
 $("backStats").onclick=()=>showView("statsView","stats");
 
@@ -1353,7 +1577,7 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui82",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui82-reloaded")){sessionStorage.setItem("ui82-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui83",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui83-reloaded")){sessionStorage.setItem("ui83-reloaded","1");location.reload()}})}catch(e){}});
 
 document.querySelectorAll("[data-hc-join-statkeeper]").forEach(b=>b.addEventListener("click",openJoinStatkeeperInvite));
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
