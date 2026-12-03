@@ -14,7 +14,7 @@ const HARDCOURT_PENDING_GAME_INVITE="hardcourt-pending-statkeeper-invite";
 function cloudStoreKey(){return cloudUser?.id?"hardcourt-owner-team-"+cloudUser.id:null;}
 
 function elapsedGameMs(){const regulation=Math.min(state.period-1,state.periods||4)*(state.periodMinutes||8)*60000,ot=Math.max(0,state.period-(state.periods||4)-1)*(state.otMinutes||3)*60000,currentLen=state.period>(state.periods||4)?(state.otMinutes||3)*60000:(state.periodMinutes||8)*60000;return Math.max(0,regulation+ot+(currentLen-state.clockMs))}
-function archiveGame(){if(!state.gameId||!state.gameStartedAt)return;const games=JSON.parse(localStorage.getItem("hardcourt-games")||"[]"),snap={gameId:state.gameId,teamId:state.teamId,opponent:state.opp||"Opponent",createdAt:state.gameStartedAt||Date.now(),gameType:state.gameType||"regular",playoffs:state.gameType==="playoffs",events:state.events,minutes:state.minutes||{},elapsedMs:elapsedGameMs()};const i=games.findIndex(g=>g.gameId===snap.gameId);if(i>=0)games[i]=snap;else games.push(snap);localStorage.setItem("hardcourt-games",JSON.stringify(games))}
+function archiveGame(){if(!state.gameId||!state.gameStartedAt)return;const games=JSON.parse(localStorage.getItem("hardcourt-games")||"[]"),snap={gameId:state.gameId,teamId:state.teamId,opponent:state.opp||"Opponent",createdAt:state.gameStartedAt||Date.now(),gameType:state.gameType||"regular",playoffs:state.gameType==="playoffs",events:state.events,minutes:state.minutes||{},startingFive:Array.isArray(state.startingFive)?[...state.startingFive]:[],elapsedMs:elapsedGameMs()};const i=games.findIndex(g=>g.gameId===snap.gameId);if(i>=0)games[i]=snap;else games.push(snap);localStorage.setItem("hardcourt-games",JSON.stringify(games))}
 let lastSave=0;
 async function syncRosterCloud(){
   if(state.helperMode)return false;
@@ -290,7 +290,7 @@ async function redeemInviteFromUrl(){
   archiveGame(); // Leave any previous local game in its existing backup.
   state.helperMode=true;state.cloudOwnerUserId=null;state.cloudTeamId=row.team_id;state.cloudSeasonId=row.season_id;
   state.cloudGameId=row.game_id;state.gameId=row.game_id;state.team=row.team_name;state.opp=row.opponent_name;
-  state.events=[];state.minutes={};state.active=[];
+  state.events=[];state.minutes={};state.active=[];state.startingFive=[];
   const opened=await openCloudGame(row.game_id,true);
   if(!opened)return true;
   sessionStorage.removeItem(HARDCOURT_PENDING_GAME_INVITE);
@@ -336,7 +336,7 @@ async function openCloudGame(gameId,helper=false){
     if(!keepLocal){
       state.clockMs=(state.periodMinutes||8)*60000;
       state.timeoutsUs=state.timeoutCount??3;state.timeoutsOpp=state.timeoutCount??3;
-      state.events=[];state.minutes={};state.active=[];
+      state.events=[];state.minutes={};state.active=[];state.startingFive=[];
     }
     if(!await restoreCloudRoster())throw Error("Could not refresh the game roster. Local stats are safe.");
     if(!keepLocal){
@@ -356,9 +356,9 @@ async function openCloudGame(gameId,helper=false){
         state.period=Number(config.finalPeriod);
     }
     const starters=g.current_state?.hardcourt?.starters;
-    if(!keepLocal&&Array.isArray(starters)&&starters.length===5){
+    if(Array.isArray(starters)&&starters.length===5){
       const translated=starters.map(cid=>roster.find(p=>p.cloudId===cid)?.id);
-      if(translated.every(Boolean)&&new Set(translated).size===5)state.active=translated;
+      if(translated.every(Boolean)&&new Set(translated).size===5){state.startingFive=[...translated];if(!keepLocal)state.active=[...translated];}
     }
     if(roster.length<5)throw Error("The assigned game does not have five roster players yet. Ask the team owner to save the roster.");
     if(!await pullCloudEvents())throw Error("Could not read all cloud game events: "+(lastCloudSyncError||"Retry before statkeeping."));
@@ -720,7 +720,7 @@ function readGameSetup(){
   if(!opponent){$("setupError").textContent="Enter Friday’s opponent before preparing the game.";return false;}
   $("setupError").textContent="";
   Object.assign(state,{
-    active:picked,
+    active:picked,startingFive:[...picked],
     clockMs:Number($("periodMinutes").value||8)*60000,
     periodMinutes:Number($("periodMinutes").value||8),
     periods:Number($("periodMode").value||4),
@@ -1180,7 +1180,24 @@ function hcShareSnapshot(){
   const score=derive(events,roster);
   const minutes=scopeMinutes();
   const scope=state.statsScope||"game",game=scope==="game";
-  const players=roster.map(p=>({player:p,stats:score.players[p.id]||{},minutes:minutes[p.id]||0}));
+  // Use the saved original starters; older games can use their earliest lineup event.
+  const preferred=game?(state.historyPreview?.startingFive||state.startingFive):null;
+  const openingEvent=events.find(e=>Array.isArray(e.payload?.lineup)&&e.payload.lineup.length===5);
+  const knownIds=new Set(roster.map(p=>p.id));
+  const validFive=ids=>Array.isArray(ids)&&ids.length===5&&new Set(ids).size===5&&ids.every(id=>knownIds.has(id));
+  const starters=validFive(preferred)?preferred:game&&validFive(openingEvent?.payload?.lineup)?openingEvent.payload.lineup:[];
+  const starterSet=new Set(starters);
+  const players=roster.map(p=>({player:p,stats:score.players[p.id]||{},minutes:minutes[p.id]||0,
+    group:game&&starters.length===5?(starterSet.has(p.id)?"starters":"bench"):"players"}));
+  const groupRank={starters:0,bench:1,players:0};
+  players.sort((a,b)=>{
+    const group=groupRank[a.group]-groupRank[b.group];
+    if(group)return group;
+    const aNum=Number(a.player.num),bNum=Number(b.player.num);
+    if(Number.isFinite(aNum)&&Number.isFinite(bNum)&&aNum!==bNum)return aNum-bNum;
+    return String(a.player.num).localeCompare(String(b.player.num),undefined,{numeric:true})||
+      String(a.player.name).localeCompare(String(b.player.name));
+  });
   const sum=key=>players.reduce((n,row)=>n+(Number(row.stats[key])||0),0);
   const team={pts:score.us,opp:score.them,fgm:sum("fgm"),fga:sum("fga"),
     threeM:sum("threeM"),threeA:sum("threeA"),ftM:sum("ftM"),ftA:sum("ftA"),
@@ -1252,6 +1269,7 @@ async function hcShareSummaryPage(src){
   return cv;
 }
 function hcShareSigned(n){return Number(n)>0?"+"+n:String(n||0)}
+function hcSharePct(made,attempts){return Number(attempts)>0?Math.round(Number(made||0)/Number(attempts)*100)+"%":"—"}
 function hcShareBoxPage(src,part,pages,chunk){
   const cv=hcShareCanvas(),c=cv.getContext("2d"),W=cv.width;
   const A=hcShareColor(state.accent,"#39a852"),P="#091417";
@@ -1263,31 +1281,51 @@ function hcShareBoxPage(src,part,pages,chunk){
   hcShareText(c,src.teamName,52,247,30,"#fff",850,"left",540);
   hcShareText(c,src.team.pts+"  –  "+src.team.opp,1028,251,55,"#fff",950,"right");
   hcShareText(c,"PAGE "+part+" OF "+pages,52,347,23,"#4c625c",900);
-  hcShareText(c,"PTS  /  FG  /  3PT  /  FT",1028,347,21,"#4c625c",900,"right");
-  const H=114,start=376;
+  hcShareText(c,"FG% AND 3PT% FOR EACH PLAYER",1028,347,19,"#4c625c",850,"right");
+
+  // Different headers for starters and bench, or a unified list for season scopes.
+  const rowHeight=107,sectionHeight=37,names={starters:"STARTERS",bench:"BENCH",players:"ALL PLAYERS"};
+  let y=375,previousGroup=null;
   chunk.forEach((r,i)=>{
-    const y=start+i*H,p=r.player,s=r.stats;
-    hcShareRound(c,43,y,994,H-7,13,i%2?"#e9f0ed":"#ffffff");
-    hcShareText(c,"#"+p.num+"  "+p.name,65,y+40,30,P,850,"left",375);
-    [["PTS",s.pts],["FG",(s.fgm||0)+"/"+(s.fga||0)],["3PT",(s.threeM||0)+"/"+(s.threeA||0)],
-      ["FT",(s.ftM||0)+"/"+(s.ftA||0)]].forEach((entry,j)=>{
-      const x=[499,647,788,936][j];
-      hcShareText(c,entry[0],x,y+26,17,"#667b75",800,"center");
-      hcShareText(c,entry[1]||0,x,y+66,29,P,950,"center");
+    if(r.group!==previousGroup){
+      const label=names[r.group]||"PLAYERS";
+      hcShareText(c,label,57,y+26,22,P,950);
+      c.fillStyle=A;c.fillRect(c.measureText(label).width+88,y+17,930-c.measureText(label).width,3);
+      y+=sectionHeight;previousGroup=r.group;
+    }
+    const p=r.player,s=r.stats;
+    hcShareRound(c,43,y,994,rowHeight-7,13,i%2?"#e9f0ed":"#ffffff");
+    hcShareText(c,"#"+p.num+"  "+p.name,65,y+38,29,P,850,"left",350);
+    const main=[
+      ["PTS",s.pts||0],["FG",(s.fgm||0)+"/"+(s.fga||0)],
+      ["FG%",hcSharePct(s.fgm,s.fga)],
+      ["3PT",(s.threeM||0)+"/"+(s.threeA||0)],
+      ["3PT%",hcSharePct(s.threeM,s.threeA)],
+      ["FT",(s.ftM||0)+"/"+(s.ftA||0)]
+    ];
+    main.forEach((entry,j)=>{
+      const x=[448,552,655,763,871,980][j];
+      hcShareText(c,entry[0],x,y+25,16,"#667b75",850,"center");
+      hcShareText(c,entry[1],x,y+63,26,P,950,"center");
     });
-    const second=[["MIN",fmt(r.minutes)],["REB",s.reb],["AST",s.ast],["STL",s.stl],
+    const other=[["MIN",fmt(r.minutes)],["REB",s.reb],["AST",s.ast],["STL",s.stl],
       ["BLK",s.blk],["TO",s.to],["PF",s.pf],["+/-",hcShareSigned(s.plusMinus)]];
-    second.forEach((v,j)=>{
+    other.forEach((v,j)=>{
       const x=65+(j+.5)*119;
-      hcShareText(c,v[0]+" "+(v[1]??0),x,y+95,18,"#526b63",850,"center");
+      hcShareText(c,v[0]+" "+(v[1]??0),x,y+91,17,"#526b63",850,"center");
     });
+    y+=rowHeight;
   });
   const t=src.team;
-  hcShareRound(c,43,1683,994,145,20,P);
-  hcShareText(c,"TEAM TOTAL",71,1738,33,"#ffffff",950);
-  hcShareText(c,t.pts+" PTS",1006,1738,43,A,950,"right");
-  hcShareText(c,"FG "+t.fgm+"/"+t.fga+"    3PT "+t.threeM+"/"+t.threeA+
-    "    FT "+t.ftM+"/"+t.ftA+"    REB "+t.reb+"    AST "+t.ast,71,1797,24,"#e9f0ec",850);
+  hcShareRound(c,43,1663,994,172,20,P);
+  hcShareText(c,"TEAM TOTAL",71,1718,33,"#ffffff",950);
+  hcShareText(c,t.pts+" PTS",1006,1718,43,A,950,"right");
+  hcShareText(c,"FG "+t.fgm+"/"+t.fga+"   •   FG% "+hcSharePct(t.fgm,t.fga),
+    71,1768,25,"#e9f0ec",850);
+  hcShareText(c,"3PT "+t.threeM+"/"+t.threeA+"   •   3PT% "+hcSharePct(t.threeM,t.threeA),
+    550,1768,25,"#e9f0ec",850);
+  hcShareText(c,"FT "+t.ftM+"/"+t.ftA+"      REB "+t.reb+"      AST "+t.ast,
+    71,1814,24,"#e9f0ec",850);
   hcShareText(c,src.pending?"LOCAL DRAFT • PENDING SYNC":"BLEACHER BUTT STATS • HARDCOURT",W/2,1885,21,"#5e716b",800,"center");
   return cv;
 }
@@ -1351,7 +1389,7 @@ function editScoringEvent(id){const e=state.events.find(x=>x.id===id);if(!e)retu
 function openRecentEditor(){const recent=state.events.slice(-12).reverse();const rows=recent.map(e=>"<div class=\"edit-row\"><span><b>"+eventLabel(e)+"</b><small>"+((state.periods===2?"H":"Q")+e.period)+" · "+fmt(e.clockMs)+"</small></span><button data-delete-event=\""+e.id+"\">Remove</button></div>").join("");openModal("Recent Plays / Corrections","<div class=\"edit-list\">"+(rows||"<p>No recorded events yet.</p>")+"</div><button id=\"scoreCorrection\" class=\"choice\">Score Correction</button>");document.querySelectorAll(".edit-row").forEach((row,i)=>{const e=recent[i];if(["shot","free_throw","opp_free_throw","opp_score"].includes(e?.type)){const b=document.createElement("button");b.textContent="Edit";b.className="quick-edit";b.onclick=()=>editScoringEvent(e.id);row.appendChild(b)}});document.querySelectorAll("[data-delete-event]").forEach(b=>b.onclick=()=>{const target=state.events.find(e=>e.id===b.dataset.deleteEvent),chain=target?.payload?.chainId;const removed=state.events.filter(e=>chain?e.payload?.chainId===chain:e.id===b.dataset.deleteEvent);state.events=state.events.filter(e=>!removed.includes(e));cloudDeleteEvents(removed);closeModal();render();save(true)});$("scoreCorrection").onclick=scoreCorrection}
 function scoreCorrection(){const d=derive(state.events,roster);openModal("Score Correction","<div class=\"score-correction\"><label>"+state.team+" official score<input id=\"correctUs\" type=\"number\" min=\"0\" value=\""+d.us+"\"></label><label>"+state.opp+" official score<input id=\"correctThem\" type=\"number\" min=\"0\" value=\""+d.them+"\"></label><button id=\"applyScoreCorrection\" class=\"primary\">Apply Correction</button></div>");$("applyScoreCorrection").onclick=()=>{const now=derive(state.events,roster),us=+$("correctUs").value,them=+$("correctThem").value;if(us!==now.us)state.events.push(createEvent("score_correction",{team:"us",delta:us-now.us},state));if(them!==now.them)state.events.push(createEvent("score_correction",{team:"opp",delta:them-now.them},state));closeModal();render()}}
 function scopeLabel(){return({game:"Game",preseason:"Preseason",regular:"Regular Season",playoffs:"Playoffs",season:"Season Total"})[state.statsScope||"game"]}
-function liveGameSnapshot(){return{gameId:state.gameId,teamId:state.teamId,opponent:state.opp||"Opponent",createdAt:state.gameStartedAt||Date.now(),gameType:state.gameType||"regular",playoffs:state.gameType==="playoffs",events:state.events||[],minutes:state.minutes||{},elapsedMs:elapsedGameMs(),live:true}}
+function liveGameSnapshot(){return{gameId:state.gameId,teamId:state.teamId,opponent:state.opp||"Opponent",createdAt:state.gameStartedAt||Date.now(),gameType:state.gameType||"regular",playoffs:state.gameType==="playoffs",events:state.events||[],minutes:state.minutes||{},startingFive:Array.isArray(state.startingFive)?[...state.startingFive]:[],elapsedMs:elapsedGameMs(),live:true}}
 function scopeGames(scope=state.statsScope||"game"){
   if(scope==="game")return[liveGameSnapshot()];
   let games=JSON.parse(localStorage.getItem("hardcourt-games")||"[]").filter(g=>g.teamId===state.teamId&&g.gameId!==state.gameId);
@@ -1475,14 +1513,14 @@ function newGame(){
   stopClock();archiveGame();
   if(cloudChannel&&SB){SB.removeChannel(cloudChannel);cloudChannel=null}
   state.cloudGameId=null;state.cloudGameOwner=false;state.helperMode=false;state.historyPreview=null;state.gameFinalized=false;
-  state.gameId=crypto.randomUUID();state.gameStartedAt=null;state.opp="";state.gameDate=null;state.gameLocation="home";state.events=[];state.minutes={};
+  state.gameId=crypto.randomUUID();state.gameStartedAt=null;state.opp="";state.gameDate=null;state.gameLocation="home";state.events=[];state.minutes={};state.startingFive=[];
   state.period=1;state.clockMs=(state.periodMinutes||8)*60000;
   state.timeoutsUs=state.timeoutCount??3;state.timeoutsOpp=state.timeoutCount??3;
   state.fast=false;state.pendingChain=null;
   $("shell").classList.add("hidden");$("setup").classList.remove("hidden");document.body.classList.remove("game-active");$("oppName").value="";
   setupRoster();applyProfileToSetup();showAdminPage("games");save(true);
 }
-function gameHistory(){const games=JSON.parse(localStorage.getItem("hardcourt-games")||"[]").filter(g=>g.teamId===state.teamId).sort((a,b)=>b.createdAt-a.createdAt),rows=games.map(g=>'<div class="history-row"><span><b>'+g.opponent+'</b><small>'+new Date(g.createdAt).toLocaleDateString()+' · '+((g.gameType|| (g.playoffs?"playoffs":"regular"))==="preseason"?"Preseason":g.playoffs?"Playoffs":"Regular Season")+'</small></span><button data-load-game="'+g.gameId+'">View</button></div>').join("");openModal("Game History",'<div class="history-list">'+(rows||"<p>No saved games yet.</p>")+"</div>");document.querySelectorAll("[data-load-game]").forEach(b=>b.onclick=()=>{const g=games.find(x=>x.gameId===b.dataset.loadGame);if(!g)return;state.statsScope="game";state.historyPreview={events:g.events||[],minutes:g.minutes||{},opponent:g.opponent};closeModal();showView("statsView","stats");render()})}
+function gameHistory(){const games=JSON.parse(localStorage.getItem("hardcourt-games")||"[]").filter(g=>g.teamId===state.teamId).sort((a,b)=>b.createdAt-a.createdAt),rows=games.map(g=>'<div class="history-row"><span><b>'+g.opponent+'</b><small>'+new Date(g.createdAt).toLocaleDateString()+' · '+((g.gameType|| (g.playoffs?"playoffs":"regular"))==="preseason"?"Preseason":g.playoffs?"Playoffs":"Regular Season")+'</small></span><button data-load-game="'+g.gameId+'">View</button></div>').join("");openModal("Game History",'<div class="history-list">'+(rows||"<p>No saved games yet.</p>")+"</div>");document.querySelectorAll("[data-load-game]").forEach(b=>b.onclick=()=>{const g=games.find(x=>x.gameId===b.dataset.loadGame);if(!g)return;state.statsScope="game";state.historyPreview={events:g.events||[],minutes:g.minutes||{},startingFive:g.startingFive||null,opponent:g.opponent};closeModal();showView("statsView","stats");render()})}
 $("gameClockBtn").onclick=()=>state.running?stopClock():startClock();$("gameHistoryBtn").onclick=gameHistory;
 window.addEventListener("pagehide",()=>{accrue();save()});document.addEventListener("visibilitychange",()=>{if(document.hidden&&state.running){stopClock()}});applyDirection();render();
 refreshCloudPlayerMap();
