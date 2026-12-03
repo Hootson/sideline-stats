@@ -1181,7 +1181,7 @@ function hcShareSnapshot(){
   const minutes=scopeMinutes();
   const scope=state.statsScope||"game",game=scope==="game";
   // Use the saved original starters; older games can use their earliest lineup event.
-  const preferred=game?(state.historyPreview?.startingFive||state.startingFive):null;
+  const preferred=game?(state.historyPreview?state.historyPreview.startingFive:state.startingFive):null;
   const openingEvent=events.find(e=>Array.isArray(e.payload?.lineup)&&e.payload.lineup.length===5);
   const knownIds=new Set(roster.map(p=>p.id));
   const validFive=ids=>Array.isArray(ids)&&ids.length===5&&new Set(ids).size===5&&ids.every(id=>knownIds.has(id));
