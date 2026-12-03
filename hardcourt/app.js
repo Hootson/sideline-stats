@@ -330,19 +330,12 @@ async function openCloudGame(gameId,helper=false){
     const config=g.current_state?.hardcourt||{};
     if(config.periods===2||config.periods===4)state.periods=config.periods;
     if(Number(config.periodMinutes)>0)state.periodMinutes=config.periodMinutes;
-    // Repair an already-opened statkeeper invite that inherited the clock and
-    // start timestamp from an older game. Only repair untouched Q1 games.
-    // Once a single event or playing-time tick exists, preserve the live clock.
+    // If a previous invite accidentally reused an older game's start date,
+    // consider repairing it ONLY after cloud events have been fetched.
     const serverStartedAt=Date.parse(g.started_at||g.created_at||"")||Date.now();
-    const hasLocalActivity=(state.events?.length||0)>0||
-      Object.values(state.minutes||{}).some(ms=>Number(ms)>0);
-    if(keepLocal&&helper&&!state.gameFinalized&&
-       Number(g.current_quarter||1)===1&&Number(state.period||1)===1&&
-       !hasLocalActivity&&!state.running&&
-       Math.abs(Number(state.gameStartedAt||0)-serverStartedAt)>60000){
-      state.clockMs=state.periodMinutes*60000;
-      state.gameStartedAt=serverStartedAt;
-    }
+    const possiblyInheritedClock=keepLocal&&helper&&!state.gameFinalized&&
+      Number(g.current_quarter||1)===1&&Number(state.period||1)===1&&
+      !state.running&&Math.abs(Number(state.gameStartedAt||0)-serverStartedAt)>60000;
     if(Number(config.foulLimit)>0)state.foulLimit=config.foulLimit;
     if(config.bonusRule)state.bonusRule=config.bonusRule;
     if(config.timeoutMode)state.timeoutMode=config.timeoutMode;
@@ -378,6 +371,15 @@ async function openCloudGame(gameId,helper=false){
     }
     if(roster.length<5)throw Error("The assigned game does not have five roster players yet. Ask the team owner to save the roster.");
     if(!await pullCloudEvents())throw Error("Could not read all cloud game events: "+(lastCloudSyncError||"Retry before statkeeping."));
+    // The old invite bug affected the local clock and lineup before the
+    // first play; never reset a clock after any recorded activity.
+    if(possiblyInheritedClock&&!state.events.length&&
+       !Object.values(state.minutes||{}).some(ms=>Number(ms)>0)){
+      state.clockMs=state.periodMinutes*60000;
+      state.gameStartedAt=serverStartedAt;
+      if(Array.isArray(state.startingFive)&&state.startingFive.length===5)
+        state.active=[...state.startingFive];
+    }
     if(!state.gameFinalized)startCloudRealtime();
     startUI();showView(state.gameFinalized?"statsView":"gameView",state.gameFinalized?"stats":"game");
     save(true);updateCloudStatus();
