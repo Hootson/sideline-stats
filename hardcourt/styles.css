@@ -657,3 +657,19 @@ body:not(.game-active) #shell nav button.active{
 #setup #hcStartNewGameAfterFinal{
   width:100%;min-height:48px;margin-top:12px;font-size:16px;font-weight:900;
 }
+
+/* Portrait stat-share action: visible on iPad after recording/finalizing a game. */
+#statsView .hc-stats-share-bar{
+  display:flex;align-items:center;flex-wrap:wrap;gap:12px;
+  margin:14px 0 18px;padding:14px 16px;border:1px solid rgba(98,196,150,.28);
+  border-radius:15px;background:rgba(31,66,51,.3);
+}
+#statsView .hc-stats-share-bar button{
+  min-width:190px;min-height:44px;font-weight:800;font-size:16px;
+  border-radius:10px;
+}
+#statsView .hc-stats-share-bar button:disabled{opacity:.7}
+#statsView .hc-stats-share-bar span{color:#d8e5df;font-size:13px;line-height:1.4}
+@media(max-width:520px){
+  #statsView .hc-stats-share-bar button{width:100%}
+}
