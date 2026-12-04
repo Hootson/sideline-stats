@@ -508,7 +508,29 @@ async function savePreparedGameConfiguration(){
   if(error||!data?.length){lastCloudSyncError=error?.message||"Game preparation could not be confirmed.";return false;}
   return true;
 }
-function mergeRemoteEvents(rows){let changed=false;for(const r of rows||[]){const existing=state.events.find(e=>e.id===r.id);if(r.deleted_at){if(existing){state.events=state.events.filter(e=>e.id!==r.id);changed=true}continue}if(existing){const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);existing.payload=payload;existing.period=r.period;existing.clockMs=r.clock_ms;existing.syncState="synced";changed=true;continue;}const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);if(r.event_type==="lineup"&&payload.lineup?.length===5)state.active=[...payload.lineup];if(r.event_type==="overtime_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_stop"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}state.events.push({id:r.id,type:r.event_type,period:r.period,clockMs:r.clock_ms,payload,createdAt:r.client_created_at,syncState:"synced"});changed=true}if(changed){save(true);render()}}
+function applySyncedPlayingTime(){
+  // The statkeeper's clock is authoritative. Don't overwrite the device
+  // actively recording it, or a completed game's final archived minutes.
+  if(state.helperMode||state.gameFinalized)return false;
+  const snapshots=(state.events||[]).filter(e=>e.type==="playing_time_snapshot"&&
+    e.syncState==="synced"&&e.payload?.minutesByCloudId);
+  if(!snapshots.length)return false;
+  snapshots.sort((a,b)=>Date.parse(a.payload.capturedAt||a.createdAt||0)-Date.parse(b.payload.capturedAt||b.createdAt||0));
+  const latest=snapshots.at(-1),next={};let totalMs=0;
+  for(const [cloudId,raw] of Object.entries(latest.payload.minutesByCloudId||{})){
+    const player=roster.find(p=>p.cloudId===cloudId),ms=Number(raw);
+    if(!player||!Number.isFinite(ms)||ms<0)continue;
+    next[player.id]=Math.round(ms);totalMs+=ms;
+  }
+  if(totalMs<=0)return false;
+  const differs=Object.keys(next).some(id=>next[id]!==Number(state.minutes?.[id]||0))||
+    Object.keys(state.minutes||{}).some(id=>!(id in next)&&Number(state.minutes[id])>0);
+  if(!differs&&state.playingTimeSnapshotId===latest.id)return false;
+  state.minutes=next;state.playingTimeSnapshotId=latest.id;
+  state.playingTimeSnapshotAt=latest.payload.capturedAt||latest.createdAt;
+  return true;
+}
+function mergeRemoteEvents(rows){let changed=false;for(const r of rows||[]){const existing=state.events.find(e=>e.id===r.id);if(r.deleted_at){if(existing){state.events=state.events.filter(e=>e.id!==r.id);changed=true}continue}if(existing){const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);existing.payload=payload;existing.period=r.period;existing.clockMs=r.clock_ms;existing.syncState="synced";changed=true;continue;}const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);if(r.event_type==="lineup"&&payload.lineup?.length===5)state.active=[...payload.lineup];if(r.event_type==="overtime_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_stop"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}state.events.push({id:r.id,type:r.event_type,period:r.period,clockMs:r.clock_ms,payload,createdAt:r.client_created_at,syncState:"synced"});changed=true}if(applySyncedPlayingTime())changed=true;if(changed){save(true);render()}}
 async function pullCloudEvents(){
   if(!SB||!state.cloudGameId)return false;
   const requestedGameId=String(state.cloudGameId);
@@ -578,6 +600,32 @@ function save(force=false){
   try{localStorage.setItem("hardcourt-alpha",JSON.stringify({...state,running:false,lastTick:null,roster}))}
   catch(e){console.warn("Hardcourt local save limit reached",e);lastCloudSyncError="Device storage is full; free space without clearing Hardcourt data."}
   if(!cloudLoading&&state.events?.some(e=>e.syncState!=="synced"))void syncCloudEvents();
+}
+let lastHardcourtTimePublishAt=0;
+function queueHardcourtTimeSnapshot(force=false){
+  if(!state.helperMode||!SB||!cloudUser||cloudLoading||!state.cloudGameId||state.gameFinalized)return false;
+  const now=Date.now();
+  if(!force&&now-lastHardcourtTimePublishAt<60000)return false;
+  const minutesByCloudId={};
+  for(const [id,ms] of Object.entries(state.minutes||{})){
+    const cloudId=state.cloudPlayerMap?.[id],numeric=Number(ms);
+    if(cloudId&&Number.isFinite(numeric)&&numeric>0)
+      minutesByCloudId[cloudId]=Math.round(numeric/1000)*1000;
+  }
+  if(!Object.keys(minutesByCloudId).length)return false;
+  const sig=JSON.stringify(Object.entries(minutesByCloudId).sort((a,b)=>a[0].localeCompare(b[0])));
+  const previous=[...state.events].reverse().find(e=>e.type==="playing_time_snapshot"&&
+    e.payload?.sourceClientId===state.clientId);
+  const previousSig=previous?.payload?.minutesByCloudId
+    ?JSON.stringify(Object.entries(previous.payload.minutesByCloudId).sort((a,b)=>a[0].localeCompare(b[0])))
+    :"";
+  if(sig===previousSig)return false;
+  lastHardcourtTimePublishAt=now;
+  state.events.push(createEvent("playing_time_snapshot",{
+    minutesByCloudId,sourceClientId:state.clientId,capturedAt:new Date(now).toISOString()
+  },state));
+  save(true);
+  return true;
 }
 function initials(s){return String(s||"?").split(/\s+/).map(x=>x[0]).join("").slice(0,2).toUpperCase()}
 function imgOrInitial(src,label){return src?'<img src="'+src+'" alt="">':initials(label)}
