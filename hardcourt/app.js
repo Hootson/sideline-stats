@@ -383,7 +383,6 @@ async function openCloudGame(gameId,helper=false){
     if(!state.gameFinalized)startCloudRealtime();
     startUI();showView(state.gameFinalized?"statsView":"gameView",state.gameFinalized?"stats":"game");
     save(true);updateCloudStatus();
-    if(helper)queueHardcourtTimeSnapshot(true);
     return true;
   }catch(e){
     // Restore the local state even if a cloud request failed mid-load.
@@ -393,6 +392,10 @@ async function openCloudGame(gameId,helper=false){
     return false;
   }finally{
     cloudLoading=false;
+    // Run only after loading ends: the iPad can now publish its existing
+    // locally accumulated minutes, including for a game played pre-update.
+    if(helper&&state.helperMode&&String(state.cloudGameId||"")===String(gameId))
+      queueHardcourtTimeSnapshot(true);
     if(!state.gameFinalized&&state.cloudGameId&&state.events?.some(e=>e.syncState!=="synced"))
       void syncCloudEvents();
   }
