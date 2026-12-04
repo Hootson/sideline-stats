@@ -532,6 +532,13 @@ function applySyncedPlayingTime(){
   if(!differs&&state.playingTimeSnapshotId===latest.id)return false;
   state.minutes=next;state.playingTimeSnapshotId=latest.id;
   state.playingTimeSnapshotAt=latest.payload.capturedAt||latest.createdAt;
+  // Keep the owner's completed-game period/clock aligned with the device
+  // which actually tracked playing time, for correct time percentages.
+  const p=Number(latest.payload.currentPeriod),clock=Number(latest.payload.currentClockMs);
+  if(!state.running&&Number.isInteger(p)&&p>=1&&p<=20&&
+     Number.isFinite(clock)&&clock>=0&&p>=Number(state.period||1)){
+    state.period=p;state.clockMs=clock;
+  }
   return true;
 }
 function mergeRemoteEvents(rows){let changed=false;for(const r of rows||[]){const existing=state.events.find(e=>e.id===r.id);if(r.deleted_at){if(existing){state.events=state.events.filter(e=>e.id!==r.id);changed=true}continue}if(existing){const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);existing.payload=payload;existing.period=r.period;existing.clockMs=r.clock_ms;existing.syncState="synced";changed=true;continue;}const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);if(r.event_type==="lineup"&&payload.lineup?.length===5)state.active=[...payload.lineup];if(r.event_type==="overtime_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_stop"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}state.events.push({id:r.id,type:r.event_type,period:r.period,clockMs:r.clock_ms,payload,createdAt:r.client_created_at,syncState:"synced"});changed=true}if(applySyncedPlayingTime())changed=true;if(changed){save(true);render()}}
@@ -626,7 +633,8 @@ function queueHardcourtTimeSnapshot(force=false){
   if(sig===previousSig)return false;
   lastHardcourtTimePublishAt=now;
   state.events.push(createEvent("playing_time_snapshot",{
-    minutesByCloudId,sourceClientId:state.clientId,capturedAt:new Date(now).toISOString()
+    minutesByCloudId,sourceClientId:state.clientId,capturedAt:new Date(now).toISOString(),
+    currentPeriod:state.period,currentClockMs:state.clockMs
   },state));
   save(true);
   return true;
