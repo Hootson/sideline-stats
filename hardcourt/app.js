@@ -511,10 +511,21 @@ async function savePreparedGameConfiguration(){
 function mergeRemoteEvents(rows){let changed=false;for(const r of rows||[]){const existing=state.events.find(e=>e.id===r.id);if(r.deleted_at){if(existing){state.events=state.events.filter(e=>e.id!==r.id);changed=true}continue}if(existing){const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);existing.payload=payload;existing.period=r.period;existing.clockMs=r.clock_ms;existing.syncState="synced";changed=true;continue;}const payload={...(r.payload||{})};if(payload.cloudPlayerId)payload.playerId=roster.find(p=>p.cloudId===payload.cloudPlayerId)?.id||payload.playerId;if(payload.cloudLineup?.length)payload.lineup=payload.cloudLineup.map(cid=>roster.find(p=>p.cloudId===cid)?.id).filter(Boolean);if(r.event_type==="lineup"&&payload.lineup?.length===5)state.active=[...payload.lineup];if(r.event_type==="overtime_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_start"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}if(r.event_type==="clock_stop"){state.period=r.period;state.clockMs=r.clock_ms;state.running=false}state.events.push({id:r.id,type:r.event_type,period:r.period,clockMs:r.clock_ms,payload,createdAt:r.client_created_at,syncState:"synced"});changed=true}if(changed){save(true);render()}}
 async function pullCloudEvents(){
   if(!SB||!state.cloudGameId)return false;
+  const requestedGameId=String(state.cloudGameId);
   const {data,error}=await SB.from("hardcourt_events").select("*")
-    .eq("game_id",state.cloudGameId).is("deleted_at",null).order("client_created_at");
+    .eq("game_id",requestedGameId).is("deleted_at",null).order("client_created_at");
   if(error){lastCloudSyncError=error.message;console.warn("Hardcourt cloud read",error.message);return false}
-  mergeRemoteEvents(data);return true;
+  if(String(state.cloudGameId)!==requestedGameId)return false;
+  // A refreshed cloud snapshot is authoritative for events already synced.
+  // Reconcile soft-deleted corrections so an old phone/iPad cache cannot
+  // resurrect removed free throws or plays; preserve unsynced local entries.
+  const activeCloudIds=new Set((data||[]).map(e=>String(e.id)));
+  const oldCount=state.events.length;
+  state.events=state.events.filter(e=>e.syncState!=="synced"||activeCloudIds.has(String(e.id)));
+  const removed=state.events.length!==oldCount;
+  mergeRemoteEvents(data);
+  if(removed){save(true);render()}
+  return true;
 }
 function startCloudRealtime(){if(!SB||!state.cloudGameId)return;if(cloudChannel)SB.removeChannel(cloudChannel);cloudChannel=SB.channel("hardcourt-"+state.cloudGameId).on("postgres_changes",{event:"*",schema:"public",table:"hardcourt_events",filter:"game_id=eq."+state.cloudGameId},p=>mergeRemoteEvents([p.new||p.old])).subscribe();pullCloudEvents()}
 async function syncCloudEvents(){
@@ -1633,7 +1644,7 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui84",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui84-reloaded")){sessionStorage.setItem("ui84-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui85",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui85-reloaded")){sessionStorage.setItem("ui85-reloaded","1");location.reload()}})}catch(e){}});
 
 document.querySelectorAll("[data-hc-join-statkeeper]").forEach(b=>b.addEventListener("click",openJoinStatkeeperInvite));
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
