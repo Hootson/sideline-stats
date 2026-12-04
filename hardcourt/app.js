@@ -383,6 +383,8 @@ async function openCloudGame(gameId,helper=false){
     if(!state.gameFinalized)startCloudRealtime();
     startUI();showView(state.gameFinalized?"statsView":"gameView",state.gameFinalized?"stats":"game");
     save(true);updateCloudStatus();
+    // Allow shared statkeepers to see only games authorized by the cloud.
+    void refreshHardcourtSeasonGameIndex();
     return true;
   }catch(e){
     // Restore the local state even if a cloud request failed mid-load.
@@ -467,6 +469,7 @@ async function applyCloudContext(ctx){
   state.teamLogo=ctx.logo||state.teamLogo||"";
   if(cloudStoreKey())localStorage.setItem(cloudStoreKey(),ctx.teamId);
   const loaded=await restoreCloudRoster();
+  if(loaded)await refreshHardcourtSeasonGameIndex();
   applyProfileToSetup();setupRoster();updateCloudStatus();save(true);
   return loaded;
 }
@@ -490,7 +493,9 @@ async function ensureCloudGame(){
   });
   if(error){lastCloudSyncError=error.message;console.warn("Hardcourt game create",error.message);updateCloudStatus();return false}
   state.cloudGameId=data;state.cloudGameOwner=true;state.gameId=String(data);
-  startCloudRealtime();updateCloudStatus();save(true);return true;
+  startCloudRealtime();updateCloudStatus();save(true);
+  void refreshHardcourtSeasonGameIndex();
+  return true;
 }
 async function savePreparedGameConfiguration(){
   if(!SB||!cloudUser||state.helperMode||!state.cloudGameId)return false;
@@ -1479,11 +1484,36 @@ function openRecentEditor(){const recent=state.events.slice(-12).reverse();const
 function scoreCorrection(){const d=derive(state.events,roster);openModal("Score Correction","<div class=\"score-correction\"><label>"+state.team+" official score<input id=\"correctUs\" type=\"number\" min=\"0\" value=\""+d.us+"\"></label><label>"+state.opp+" official score<input id=\"correctThem\" type=\"number\" min=\"0\" value=\""+d.them+"\"></label><button id=\"applyScoreCorrection\" class=\"primary\">Apply Correction</button></div>");$("applyScoreCorrection").onclick=()=>{const now=derive(state.events,roster),us=+$("correctUs").value,them=+$("correctThem").value;if(us!==now.us)state.events.push(createEvent("score_correction",{team:"us",delta:us-now.us},state));if(them!==now.them)state.events.push(createEvent("score_correction",{team:"opp",delta:them-now.them},state));closeModal();render()}}
 function scopeLabel(){return({game:"Game",preseason:"Preseason",regular:"Regular Season",playoffs:"Playoffs",season:"Season Total"})[state.statsScope||"game"]}
 function liveGameSnapshot(){return{gameId:state.gameId,teamId:state.teamId,opponent:state.opp||"Opponent",createdAt:state.gameStartedAt||Date.now(),gameType:state.gameType||"regular",playoffs:state.gameType==="playoffs",events:state.events||[],minutes:state.minutes||{},startingFive:Array.isArray(state.startingFive)?[...state.startingFive]:[],elapsedMs:elapsedGameMs(),live:true}}
+// Season totals must use current-season cloud IDs, not leftover local
+// test-game backups that were deleted from Supabase.
+let hardcourtSeasonCloudGames=null,hardcourtSeasonIndexTeam=null,hardcourtSeasonIndexSeason=null;
+async function refreshHardcourtSeasonGameIndex(){
+  if(!SB||!cloudUser||!state.cloudTeamId||!state.cloudSeasonId)return false;
+  const teamId=String(state.cloudTeamId),seasonId=String(state.cloudSeasonId);
+  const {data,error}=await SB.rpc("get_hardcourt_games",{p_team_id:teamId});
+  if(error){console.warn("Hardcourt season game lookup",error.message);return false}
+  if(teamId!==String(state.cloudTeamId)||seasonId!==String(state.cloudSeasonId))return false;
+  hardcourtSeasonCloudGames=new Map((data||[]).filter(g=>String(g.season_id)===seasonId)
+    .map(g=>[String(g.game_id),g.game_type||"regular"]));
+  hardcourtSeasonIndexTeam=teamId;hardcourtSeasonIndexSeason=seasonId;
+  // Only refresh the screen; never delete backups or create new events.
+  render();
+  return true;
+}
+function validHardcourtSeasonGameIndex(){
+  return hardcourtSeasonCloudGames&&String(state.cloudTeamId||"")===hardcourtSeasonIndexTeam&&
+    String(state.cloudSeasonId||"")===hardcourtSeasonIndexSeason;
+}
 function scopeGames(scope=state.statsScope||"game"){
   if(scope==="game")return[liveGameSnapshot()];
-  let games=JSON.parse(localStorage.getItem("hardcourt-games")||"[]").filter(g=>g.teamId===state.teamId&&g.gameId!==state.gameId);
-  if(state.gameStartedAt)games.push(liveGameSnapshot());
-  const type=g=>g.gameType||(g.playoffs?"playoffs":"regular");
+  const validated=validHardcourtSeasonGameIndex();
+  let games=JSON.parse(localStorage.getItem("hardcourt-games")||"[]")
+    .filter(g=>g.teamId===state.teamId&&String(g.gameId)!==String(state.gameId)&&
+      (!validated||hardcourtSeasonCloudGames.has(String(g.gameId))));
+  if(state.gameStartedAt&&(!validated||hardcourtSeasonCloudGames.has(String(state.gameId))))
+    games.push(liveGameSnapshot());
+  const type=g=>(validated?hardcourtSeasonCloudGames.get(String(g.gameId)):null)||
+    g.gameType||(g.playoffs?"playoffs":"regular");
   if(scope==="preseason")return games.filter(g=>type(g)==="preseason");
   if(scope==="playoffs")return games.filter(g=>type(g)==="playoffs");
   if(scope==="regular")return games.filter(g=>type(g)==="regular");
@@ -1667,6 +1697,8 @@ async function bootstrapHardcourt(force=false){
       return false;
     }
     lastHardcourtBootUser=cloudUser.id;
+    // Refresh on every login, including when the local team/season was cached.
+    await refreshHardcourtSeasonGameIndex();
     if(state.cloudGameId&&state.cloudOwnerUserId===cloudUser.id){
       startCloudRealtime();await pullCloudEvents();
     }
@@ -1711,7 +1743,7 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui87",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui87-reloaded")){sessionStorage.setItem("ui87-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui88",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui88-reloaded")){sessionStorage.setItem("ui88-reloaded","1");location.reload()}})}catch(e){}});
 
 document.querySelectorAll("[data-hc-join-statkeeper]").forEach(b=>b.addEventListener("click",openJoinStatkeeperInvite));
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
