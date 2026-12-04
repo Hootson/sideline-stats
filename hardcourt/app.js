@@ -383,6 +383,7 @@ async function openCloudGame(gameId,helper=false){
     if(!state.gameFinalized)startCloudRealtime();
     startUI();showView(state.gameFinalized?"statsView":"gameView",state.gameFinalized?"stats":"game");
     save(true);updateCloudStatus();
+    if(helper)queueHardcourtTimeSnapshot(true);
     return true;
   }catch(e){
     // Restore the local state even if a cloud request failed mid-load.
@@ -1065,12 +1066,12 @@ function startUI(){if(roster.length<5){$("setupError").textContent="Add five ros
 // Existing game data stays saved; owners always land on the roster/setup dashboard.
 // Only an explicit Open Game action or redeemed statkeeper invite enters the statkeeping screen.
 function fmt(ms){let s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
-function accrue(){if(!state.running||!state.lastTick)return;const now=Date.now(),d=Math.min(now-state.lastTick,state.clockMs);state.lastTick=now;state.clockMs=Math.max(0,state.clockMs-d);state.active.forEach(id=>state.minutes[id]=(state.minutes[id]||0)+d);if(state.clockMs<=0){state.running=false;state.lastTick=null;clearInterval(timer)}}
-function startClock(){if(!state.running&&state.clockMs>0){state.running=true;state.lastTick=Date.now();state.events.push(createEvent("clock_start",{lineup:[...state.active]},state));timer=setInterval(()=>{accrue();render()},250);render()}}function stopClock(){if(state.running){accrue();state.running=false;state.lastTick=null;state.events.push(createEvent("clock_stop",{lineup:[...state.active]},state));clearInterval(timer);save();render()}}$("startClock").onclick=startClock;$("stopClock").onclick=stopClock;
-function render(){const d=derive(state.events,roster);renderSecondary(d);$("homeScore").textContent=d.us;$("awayScore").textContent=d.them;$("clock").textContent=fmt(state.clockMs);$("periodLabel").textContent=(state.period>(state.periods||4)?"OT"+(state.period-(state.periods||4)):(state.periods===2?"H":"Q")+state.period);$("gameMeta").textContent="Fouls "+teamFoulCount("us")+"–"+teamFoulCount("opp")+" · TO "+(state.timeoutsUs??state.timeoutCount??3)+"–"+(state.timeoutsOpp??state.timeoutCount??3);$("fastBtn").classList.toggle("armed",state.fast);if($("gameClockBtn")){$("gameClockBtn").classList.toggle("running",state.running);$("gameClockBtn").innerHTML=state.running?"Ⅱ <small>Stop Clock</small>":"▶ <small>Start Clock</small>"}$("startClock").classList.toggle("clock-active",state.running);$("stopClock").classList.toggle("clock-active",!state.running);$("nextPeriod").classList.toggle("period-ready",state.clockMs<=0);$("nextPeriod").textContent=state.clockMs<=0&&state.period>=(state.periods||4)&&d.us===d.them?"Start Overtime":"Next Period";$("activeFive").innerHTML=state.active.map(id=>{const p=roster.find(x=>x.id===id),s=d.players[id],pf=s.pf||0,limit=state.foulLimit||5,fc=pf>=limit?"pf-out":pf===limit-1?"pf-danger":pf===limit-2?"pf-warn":"pf-ok";return'<button class="player-tile '+fc+'">#'+p.num+" "+p.name+"<small>"+s.pts+" pts · "+fmt(state.minutes[id]||0)+" · "+pf+" PF</small></button>"}).join("");save()}
+function accrue(){if(!state.running||!state.lastTick)return;const now=Date.now(),d=Math.min(now-state.lastTick,state.clockMs);state.lastTick=now;state.clockMs=Math.max(0,state.clockMs-d);state.active.forEach(id=>state.minutes[id]=(state.minutes[id]||0)+d);if(state.clockMs<=0){state.running=false;state.lastTick=null;clearInterval(timer);queueHardcourtTimeSnapshot(true)}}
+function startClock(){if(!state.running&&state.clockMs>0){state.running=true;state.lastTick=Date.now();state.events.push(createEvent("clock_start",{lineup:[...state.active]},state));timer=setInterval(()=>{accrue();render()},250);render()}}function stopClock(){if(state.running){accrue();state.running=false;state.lastTick=null;state.events.push(createEvent("clock_stop",{lineup:[...state.active]},state));clearInterval(timer);queueHardcourtTimeSnapshot(true);save();render()}}$("startClock").onclick=startClock;$("stopClock").onclick=stopClock;
+function render(){const d=derive(state.events,roster);renderSecondary(d);$("homeScore").textContent=d.us;$("awayScore").textContent=d.them;$("clock").textContent=fmt(state.clockMs);$("periodLabel").textContent=(state.period>(state.periods||4)?"OT"+(state.period-(state.periods||4)):(state.periods===2?"H":"Q")+state.period);$("gameMeta").textContent="Fouls "+teamFoulCount("us")+"–"+teamFoulCount("opp")+" · TO "+(state.timeoutsUs??state.timeoutCount??3)+"–"+(state.timeoutsOpp??state.timeoutCount??3);$("fastBtn").classList.toggle("armed",state.fast);if($("gameClockBtn")){$("gameClockBtn").classList.toggle("running",state.running);$("gameClockBtn").innerHTML=state.running?"Ⅱ <small>Stop Clock</small>":"▶ <small>Start Clock</small>"}$("startClock").classList.toggle("clock-active",state.running);$("stopClock").classList.toggle("clock-active",!state.running);$("nextPeriod").classList.toggle("period-ready",state.clockMs<=0);$("nextPeriod").textContent=state.clockMs<=0&&state.period>=(state.periods||4)&&d.us===d.them?"Start Overtime":"Next Period";$("activeFive").innerHTML=state.active.map(id=>{const p=roster.find(x=>x.id===id),s=d.players[id],pf=s.pf||0,limit=state.foulLimit||5,fc=pf>=limit?"pf-out":pf===limit-1?"pf-danger":pf===limit-2?"pf-warn":"pf-ok";return'<button class="player-tile '+fc+'">#'+p.num+" "+p.name+"<small>"+s.pts+" pts · "+fmt(state.minutes[id]||0)+" · "+pf+" PF</small></button>"}).join("");queueHardcourtTimeSnapshot();save()}
 function chainId(){return globalThis.crypto?.randomUUID?.()||"chain-"+Date.now()}
 async function cloudDeleteEvents(events){if(!SB||!cloudUser||!state.cloudGameId)return;for(const e of events.filter(x=>x.syncState==="synced"))await SB.rpc("delete_hardcourt_event",{p_id:e.id})}
-function undoLastChain(){const last=state.events.at(-1);if(!last)return;const chain=last.payload?.chainId,removed=state.events.filter(e=>chain?e.payload?.chainId===chain:e.id===last.id);state.events=state.events.filter(e=>!removed.includes(e));cloudDeleteEvents(removed);render();save(true)}
+function undoLastChain(){const last=[...state.events].reverse().find(e=>e.type!=="playing_time_snapshot");if(!last)return;const chain=last.payload?.chainId,removed=state.events.filter(e=>chain?e.payload?.chainId===chain:e.id===last.id);state.events=state.events.filter(e=>!removed.includes(e));cloudDeleteEvents(removed);render();save(true)}
 $("fastBtn").onclick=()=>{state.fast=!state.fast;render()};$("undoBtn").onclick=undoLastChain;
 const court=$("court");court.onclick=e=>{if(e.target.closest(".overlay,.controls,.offense-tools,.game-manage,.fast-wrap,.offense-hint,.game-menu-trigger,.side-switch,.opponent-quick"))return;const r=court.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;const inActiveZone=state.offenseRight?x>=.64:x<=.36;if(!inActiveZone)return;shotPopup(x,y,e.clientX-r.left,e.clientY-r.top)};
 function clearPendingShot(){$("shotPrompt").classList.add("hidden");document.querySelector(".shot-marker")?.remove()}
@@ -1529,6 +1530,15 @@ async function finalizeCurrentHardcourtGame(){
       if(state.events.some(e=>e.syncState!=="synced")){
         if(!await syncCloudEvents())throw Error(lastCloudSyncError||"Not all events could be synced.");
       }
+      if(!await pullCloudEvents())throw Error("Could not refresh cloud playing-time data.");
+      // Never lock a game using the owner's empty playing-time cache.
+      // A statkeeper snapshot must have arrived and have positive minutes.
+      const syncedTime=state.events.some(e=>e.type==="playing_time_snapshot"&&
+        e.syncState==="synced"&&Object.values(e.payload?.minutesByCloudId||{})
+          .some(ms=>Number(ms)>0));
+      if(!syncedTime||!Object.values(state.minutes||{}).some(ms=>Number(ms)>0)){
+        throw Error("Playing time has not synced from the statkeeper iPad. Reopen the existing game on that iPad, then check Playing Time on this phone before finalizing.");
+      }
       const {data:rows,error:eventsError}=await SB.from("hardcourt_events").select("id")
         .eq("game_id",state.cloudGameId).is("deleted_at",null);
       if(eventsError)throw Error("Could not verify cloud events: "+eventsError.message);
@@ -1599,7 +1609,7 @@ function newGame(){
 }
 function gameHistory(){const games=JSON.parse(localStorage.getItem("hardcourt-games")||"[]").filter(g=>g.teamId===state.teamId).sort((a,b)=>b.createdAt-a.createdAt),rows=games.map(g=>'<div class="history-row"><span><b>'+g.opponent+'</b><small>'+new Date(g.createdAt).toLocaleDateString()+' · '+((g.gameType|| (g.playoffs?"playoffs":"regular"))==="preseason"?"Preseason":g.playoffs?"Playoffs":"Regular Season")+'</small></span><button data-load-game="'+g.gameId+'">View</button></div>').join("");openModal("Game History",'<div class="history-list">'+(rows||"<p>No saved games yet.</p>")+"</div>");document.querySelectorAll("[data-load-game]").forEach(b=>b.onclick=()=>{const g=games.find(x=>x.gameId===b.dataset.loadGame);if(!g)return;state.statsScope="game";state.historyPreview={events:g.events||[],minutes:g.minutes||{},startingFive:g.startingFive||null,opponent:g.opponent};closeModal();showView("statsView","stats");render()})}
 $("gameClockBtn").onclick=()=>state.running?stopClock():startClock();$("gameHistoryBtn").onclick=gameHistory;
-window.addEventListener("pagehide",()=>{accrue();save()});document.addEventListener("visibilitychange",()=>{if(document.hidden&&state.running){stopClock()}});applyDirection();render();
+window.addEventListener("pagehide",()=>{accrue();queueHardcourtTimeSnapshot(true);save()});document.addEventListener("visibilitychange",()=>{if(document.hidden&&state.running){stopClock()}});applyDirection();render();
 refreshCloudPlayerMap();
 applyProfileToSetup();setupRoster();showAdminPage("roster");
 let hardcourtBootPromise=null,lastHardcourtBootUser=null;
@@ -1692,7 +1702,7 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui85",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui85-reloaded")){sessionStorage.setItem("ui85-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui86",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui86-reloaded")){sessionStorage.setItem("ui86-reloaded","1");location.reload()}})}catch(e){}});
 
 document.querySelectorAll("[data-hc-join-statkeeper]").forEach(b=>b.addEventListener("click",openJoinStatkeeperInvite));
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
