@@ -1534,13 +1534,11 @@ async function finalizeCurrentHardcourtGame(){
         if(!await syncCloudEvents())throw Error(lastCloudSyncError||"Not all events could be synced.");
       }
       if(!await pullCloudEvents())throw Error("Could not refresh cloud playing-time data.");
-      // Never lock a game using the owner's empty playing-time cache.
-      // A statkeeper snapshot must have arrived and have positive minutes.
-      const syncedTime=state.events.some(e=>e.type==="playing_time_snapshot"&&
-        e.syncState==="synced"&&Object.values(e.payload?.minutesByCloudId||{})
-          .some(ms=>Number(ms)>0));
-      if(!syncedTime||!Object.values(state.minutes||{}).some(ms=>Number(ms)>0)){
-        throw Error("Playing time has not synced from the statkeeper iPad. Reopen the existing game on that iPad, then check Playing Time on this phone before finalizing.");
+      // Do not finalize with an empty playing-time cache. A statkeeper-run
+      // game must receive the iPad's cloud snapshot first; an owner who kept
+      // their own game clock already has authentic local playing time.
+      if(!Object.values(state.minutes||{}).some(ms=>Number(ms)>0)){
+        throw Error("Playing time is missing on this phone. If another device kept stats, reopen that game on the statkeeper iPad, then verify Playing Time here before finalizing.");
       }
       const {data:rows,error:eventsError}=await SB.from("hardcourt_events").select("id")
         .eq("game_id",state.cloudGameId).is("deleted_at",null);
