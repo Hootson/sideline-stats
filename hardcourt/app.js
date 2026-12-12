@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id),defaults=Array.from({length:10},(_,i)=>(
 let stored;try{stored=JSON.parse(localStorage.getItem("hardcourt-alpha")||"null")}catch{stored=null}
 let roster=(stored?.roster||[]).map((p,i)=>({...defaults[i],...p}));let state=stored||{events:[],active:roster.slice(0,5).map(x=>x.id),period:1,clockMs:480000,running:false,fast:false,offenseRight:true,minutes:{},lastTick:null,statsScope:"game",chartMode:"shots"};state.teamId??=globalThis.crypto?.randomUUID?.()||"team-"+Date.now();state.gameId??=globalThis.crypto?.randomUUID?.()||"game-"+Date.now();state.clientId??=localStorage.getItem("hardcourt-client-id")||globalThis.crypto?.randomUUID?.()||"local";state.timeScope??="game";state.analyticsDetailTab??="fast";localStorage.setItem("hardcourt-client-id",state.clientId);let timer;const SUPABASE_URL="https://eyuvgzhkhcpwtcbmsvct.supabase.co",SUPABASE_PUBLISHABLE_KEY="sb_publishable_uMOkwO4jyHen4pz4zCkIuQ_Ss-wUf2l" ,HARDCOURT_AUTH_STORAGE_KEY="sb-eyuvgzhkhcpwtcbmsvct-auth-token";const hardcourtAuthOptions={auth:{storageKey:HARDCOURT_AUTH_STORAGE_KEY,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}};let SB=null,cloudUser=null,cloudChannel=null;
 function refreshCloudPlayerMap(){state.cloudPlayerMap=Object.fromEntries(roster.filter(p=>p.cloudId).map(p=>[p.id,p.cloudId]))}
+let helperVerified=false;
 let cloudLoading=false,cloudSyncRunning=false,cloudSyncRequested=false,lastCloudSyncError="";
 const hardcourtPasswordResetCallback=new URL(location.href).searchParams.get("passwordReset")==="1";
 const hardcourtRecoveryHash=new URLSearchParams(location.hash.slice(1));
@@ -380,6 +381,7 @@ async function openCloudGame(gameId,helper=false){
       if(Array.isArray(state.startingFive)&&state.startingFive.length===5)
         state.active=[...state.startingFive];
     }
+    helperVerified=helper&&!state.gameFinalized;
     if(!state.gameFinalized)startCloudRealtime();
     startUI();showView(state.gameFinalized?"statsView":"gameView",state.gameFinalized?"stats":"game");
     save(true);updateCloudStatus();
@@ -619,7 +621,7 @@ function save(force=false){
 }
 let lastHardcourtTimePublishAt=0;
 function queueHardcourtTimeSnapshot(force=false){
-  if(!state.helperMode||!SB||!cloudUser||cloudLoading||!state.cloudGameId||state.gameFinalized)return false;
+  if(!helperVerified||!state.helperMode||!SB||!cloudUser||cloudLoading||!state.cloudGameId||state.gameFinalized)return false;
   const now=Date.now();
   if(!force&&now-lastHardcourtTimePublishAt<60000)return false;
   const minutesByCloudId={};
@@ -848,6 +850,7 @@ async function requireCloudReady(){
 $("startGame").onclick=async()=>{
   const button=$("startGame");
   if(button.disabled)return;
+  if(state.gameFinalized)return newGame();
   $("setupError").textContent="";
   button.disabled=true;
   button.textContent="Opening game…";
@@ -1064,11 +1067,10 @@ function openGameSettings(){
   };
 }
 function applyHelperMode(){
-  if(!state.helperMode)return;
   // A substitute MUST control the game clock, substitutions, fouls and timeout
   // tracking. Disable only team/owner administration and new-game creation.
   for(const id of ["newGameBtn","liveHelperBtn","liveShareTeamBtn"]){
-    const el=$(id);if(el){el.disabled=true;el.classList.add("helper-disabled");}
+    const el=$(id);if(el){el.disabled=!!state.helperMode;el.classList.toggle("helper-disabled",!!state.helperMode);}
   }
 }
 function colorIsLight(hex){
@@ -1589,6 +1591,11 @@ async function refreshHardcourtSeasonGameIndex(){
   const {data,error}=await SB.rpc("get_hardcourt_games",{p_team_id:teamId});
   if(error){console.warn("Hardcourt season game lookup",error.message);return false}
   if(teamId!==String(state.cloudTeamId)||seasonId!==String(state.cloudSeasonId))return false;
+  const current=(data||[]).find(g=>g.game_id===state.cloudGameId);
+  if(!state.helperMode&&current&&["final","archived"].includes(current.status)){
+    state.gameFinalized=true;
+    applyProfileToSetup();
+  }
   hardcourtSeasonCloudGames=new Map((data||[]).filter(g=>String(g.season_id)===seasonId)
     .map(g=>[String(g.game_id),g.game_type||"regular"]));
   hardcourtSeasonIndexTeam=teamId;hardcourtSeasonIndexSeason=seasonId;
@@ -1724,6 +1731,16 @@ async function finalizeCurrentHardcourtGame(){
     }
   };
 }
+function resetGameForSetup(){
+  if(cloudChannel&&SB){SB.removeChannel(cloudChannel);cloudChannel=null}
+  state.cloudGameId=null;state.cloudGameOwner=false;state.helperMode=false;state.historyPreview=null;state.gameFinalized=false;
+  state.gameId=crypto.randomUUID();state.gameStartedAt=null;state.opp="";state.gameDate=null;state.gameLocation="home";state.events=[];state.minutes={};state.startingFive=[];
+  state.period=1;state.clockMs=(state.periodMinutes||8)*60000;
+  state.timeoutsUs=state.timeoutCount??3;state.timeoutsOpp=state.timeoutCount??3;
+  state.fast=false;state.pendingChain=null;
+  state.oppLogo="";state.running=false;state.lastTick=null;
+  helperVerified=false;applyHelperMode();
+}
 function newGame(){
   if(state.events?.some(e=>e.syncState!=="synced")){
     void syncCloudEvents();
@@ -1733,12 +1750,7 @@ function newGame(){
   if(state.helperMode){openModal("Game Access","Only the team owner can create another game.");return}
   if(!state.gameFinalized&&state.events?.length&&state.gameStartedAt&&!confirm("Start a new game? Your current game will remain saved, but make sure all stats have synced first."))return;
   stopClock();archiveGame();
-  if(cloudChannel&&SB){SB.removeChannel(cloudChannel);cloudChannel=null}
-  state.cloudGameId=null;state.cloudGameOwner=false;state.helperMode=false;state.historyPreview=null;state.gameFinalized=false;
-  state.gameId=crypto.randomUUID();state.gameStartedAt=null;state.opp="";state.gameDate=null;state.gameLocation="home";state.events=[];state.minutes={};state.startingFive=[];
-  state.period=1;state.clockMs=(state.periodMinutes||8)*60000;
-  state.timeoutsUs=state.timeoutCount??3;state.timeoutsOpp=state.timeoutCount??3;
-  state.fast=false;state.pendingChain=null;
+  resetGameForSetup();
   $("shell").classList.add("hidden");$("setup").classList.remove("hidden");document.body.classList.remove("game-active");$("oppName").value="";
   setupRoster();applyProfileToSetup();showAdminPage("games");save(true);
 }
@@ -1762,10 +1774,34 @@ async function bootstrapHardcourt(force=false){
       lastHardcourtBootUser=cloudUser.id;
       updateCloudStatus();return true;
     }
-    if(state.helperMode&&state.cloudGameId){
-      const opened=await openCloudGame(state.cloudGameId,true);
-      if(opened)lastHardcourtBootUser=cloudUser.id;
-      return opened;
+    // A cached invitation is game-specific. Finalization can revoke read
+    // access entirely, so an empty result is a normal end to the assignment.
+    if(state.helperMode){
+      const id=state.cloudGameId,userId=cloudUser.id;
+      const {data:game,error}=id&&!state.gameFinalized
+        ?await SB.from("games").select("status").eq("id",id).eq("sport","basketball").maybeSingle()
+        :{data:null};
+      if(userId!==cloudUser?.id||id!==state.cloudGameId)return false;
+      if(error){
+        lastCloudSyncError="Could not check game access. Reconnect and try again.";
+        updateCloudStatus();return false;
+      }
+      lastCloudSyncError="";
+      if(game?.status==="live"){
+        const opened=await openCloudGame(id,true);
+        if(opened)lastHardcourtBootUser=userId;
+        return opened;
+      }
+      // Keep the full device copy if the assignment ended before sync.
+      // A storage failure aborts before changing the active game.
+      if(state.events?.some(e=>e.syncState!=="synced")){
+        localStorage.setItem("hardcourt-pending-game-"+id,JSON.stringify({...state,roster}));
+        lastCloudSyncError="Previous game has unsynced stats saved on this device.";
+      }
+      archiveGame();
+      resetGameForSetup();
+      state.cloudTeamId=null;state.cloudSeasonId=null;state.cloudOwnerUserId=null;
+      applyProfileToSetup();save(true);
     }
     // Always authenticate team ownership against Supabase; do not trust an
     // old local team ID from another signed-in session.
@@ -1774,13 +1810,19 @@ async function bootstrapHardcourt(force=false){
     if(!loaded){
       const {data}=await SB.rpc("get_hardcourt_cloud_context");
       if(Array.isArray(data)&&data.length===0){
-        openModal("Create Your Basketball Team",
-          '<p>If someone invited you to keep stats, you do not need to create a new team.</p>'+
+        openModal("Basketball Team Access",
+          '<p>This account has no active basketball team. To start a game for an existing team, sign in with its owner account.</p>'+
+          '<button id="hcSwitchOwner" type="button" class="choice">Switch Account</button>'+
           '<button id="hcJoinGameNoTeam" type="button" class="primary">Join Invited Game</button>'+
           '<p>Or create your own team below.</p>'+
           '<label>Team name<input id="newHcTeamName" value="Erie Elite"></label>'+
           '<button id="createMyHcTeam" class="primary">Create Basketball Team</button>'+
           '<p id="createMyHcError" class="error"></p>');
+        $("hcSwitchOwner").onclick=async()=>{
+          const {error}=await SB.auth.signOut({scope:"local"});
+          if(error){$("createMyHcError").textContent=error.message;return}
+          cloudUser=null;lastHardcourtBootUser=null;openAccount();
+        };
         $("hcJoinGameNoTeam").onclick=openJoinStatkeeperInvite;
         $("createMyHcTeam").onclick=async()=>{
           const name=$("newHcTeamName").value.trim();
@@ -1795,7 +1837,7 @@ async function bootstrapHardcourt(force=false){
     lastHardcourtBootUser=cloudUser.id;
     // Refresh on every login, including when the local team/season was cached.
     await refreshHardcourtSeasonGameIndex();
-    if(state.cloudGameId&&state.cloudOwnerUserId===cloudUser.id){
+    if(state.cloudGameId&&!state.gameFinalized&&state.cloudOwnerUserId===cloudUser.id){
       startCloudRealtime();await pullCloudEvents();
     }
     applyProfileToSetup();setupRoster();updateCloudStatus();
@@ -1816,7 +1858,7 @@ async function initCloud(){
       return;
     }
     if(hardcourtPasswordResetCallback)return;
-    if(!cloudUser){lastHardcourtBootUser=null;return}
+    if(!cloudUser){helperVerified=false;lastHardcourtBootUser=null;return}
     if(event==="SIGNED_IN"||event==="INITIAL_SESSION"||prev!==cloudUser.id)
       setTimeout(()=>void bootstrapHardcourt(),0);
   });
@@ -1833,12 +1875,12 @@ async function initCloud(){
     }
     return;
   }
-  if(cloudUser){await bootstrapHardcourt();void syncCloudEvents();}
+  if(cloudUser){if(await bootstrapHardcourt())void syncCloudEvents();}
   else if(new URL(location.href).searchParams.has("gameStatkeeperInvite")||
     new URL(location.href).searchParams.get("signin")==="1")openAccount();
 }
 initCloud();
-window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
+window.addEventListener("online",()=>{if(cloudUser){if(state.helperMode&&!helperVerified){void bootstrapHardcourt(true);return}void syncCloudEvents();if(state.cloudGameId&&!state.gameFinalized)void pullCloudEvents();}});
 if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui89",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui89-reloaded")){sessionStorage.setItem("ui89-reloaded","1");location.reload()}})}catch(e){}});
 
 document.querySelectorAll("[data-hc-join-statkeeper]").forEach(b=>b.addEventListener("click",openJoinStatkeeperInvite));
