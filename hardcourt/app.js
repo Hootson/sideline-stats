@@ -1093,17 +1093,36 @@ const court=$("court");court.onclick=e=>{if(e.target.closest(".overlay,.controls
 function clearPendingShot(){$("shotPrompt").classList.add("hidden");document.querySelector(".shot-marker")?.remove()}
 function shotPopup(x,y,left,top){
  clearPendingShot();
- const courtProfile=matchMedia("(max-height:600px) and (orientation:landscape)").matches?"iphone":"ipad",three=isThreePoint(x,y,state.offenseRight,courtProfile),o=$("shotPrompt"),m=document.createElement("i");
+ const courtProfile=matchMedia("(max-height:600px) and (orientation:landscape)").matches?"iphone":"ipad";
+ let three=isThreePoint(x,y,state.offenseRight,courtProfile);
+ const o=$("shotPrompt"),m=document.createElement("i");
  m.className="shot-marker";m.style.left=x*100+"%";m.style.top=y*100+"%";court.appendChild(m);
- const zone=shotZone({payload:{x,y,three,rimZone:rimZone(x,y,state.offenseRight)}});
  let selected=state.active[0];
- const ow=Math.min(390,court.clientWidth*.46);
- o.style.width=ow+"px";o.style.left=Math.max(8,Math.min(left-ow/2,court.clientWidth-ow-8))+"px";o.style.top=Math.max(8,Math.min(top-125,court.clientHeight-290))+"px";o.classList.remove("hidden");
+ const ow=Math.min(430,Math.max(300,court.clientWidth*.52),court.clientWidth-16);
+ o.style.width=ow+"px";
+ o.style.left=Math.max(8,Math.min(left-ow/2,court.clientWidth-ow-8))+"px";
+ o.classList.remove("hidden");
  const draw=()=>{
-   o.innerHTML='<div class="shot-head"><div><b>🏀 Record Shot</b><small>'+zone+' · '+(three?"3PT":"2PT")+'</small></div><button class="shot-close">×</button></div><div class="shot-player-grid">'+state.active.map(id=>{const p=roster.find(x=>x.id===id);return '<button class="'+(id===selected?"selected":"")+'" data-pick="'+id+'"><b>#'+p.num+'</b><small>'+p.name+'</small></button>'}).join("")+'</div><div class="shot-actions"><button class="shot-made" data-made="1">✓<small>Made</small></button><button class="shot-missed" data-made="0">×<small>Missed</small></button></div><div class="assist-note">□ Add Assist <small>(optional after a made shot)</small></div>';
+   const zone=shotZone({payload:{x,y,three,rimZone:rimZone(x,y,state.offenseRight)}});
+   o.innerHTML='<div class="shot-head"><div><b>🏀 Record Shot</b><small>'+zone+'</small></div><button class="shot-close" type="button" aria-label="Cancel shot">×</button></div>'+
+     '<div class="hc-shot-value"><strong class="hc-shot-current '+(three?"is-three":"is-two")+'">'+(three?"3-POINT SHOT":"2-POINT SHOT")+'</strong>'+
+     '<div class="hc-shot-toggle" role="group" aria-label="Shot value"><button type="button" data-shot-value="2" aria-pressed="'+(!three)+'" class="'+(!three?"selected":"")+'">2 PT</button><button type="button" data-shot-value="3" aria-pressed="'+three+'" class="'+(three?"selected":"")+'">3 PT</button></div></div>'+
+     '<div class="shot-player-grid">'+state.active.map(id=>{const p=roster.find(x=>x.id===id);return '<button class="'+(id===selected?"selected":"")+'" data-pick="'+id+'"><b>#'+p.num+'</b><small>'+p.name+'</small></button>'}).join("")+'</div>'+
+     '<div class="shot-actions"><button class="shot-made" data-made="1">✓<small>Made</small></button><button class="shot-missed" data-made="0">×<small>Missed</small></button></div>'+
+     '<div class="assist-note">□ Add Assist <small>(optional after a made shot)</small></div>';
+   // Fit enlarged popups within the court, including short landscape screens.
+   o.style.top=Math.max(8,Math.min(top-125,court.clientHeight-o.offsetHeight-8))+"px";
    o.querySelector(".shot-close").onclick=e=>{e.stopPropagation();clearPendingShot()};
+   o.querySelectorAll("[data-shot-value]").forEach(btn=>btn.onclick=e=>{
+     e.stopPropagation();three=btn.dataset.shotValue==="3";draw();
+   });
    o.querySelectorAll("[data-pick]").forEach(btn=>btn.onclick=e=>{e.stopPropagation();selected=btn.dataset.pick;draw()});
-   o.querySelectorAll("[data-made]").forEach(btn=>btn.onclick=e=>{e.stopPropagation();const made=btn.dataset.made==="1",chain=chainId();state.pendingChain=chain;state.events.push(createEvent("shot",{playerId:selected,made,three,x,y,rimZone:rimZone(x,y,state.offenseRight),fastBreak:state.fast,lineup:[...state.active],chainId:chain},state));state.fast=false;clearPendingShot();render();made?promptAssist(selected):promptMissRebound()});
+   o.querySelectorAll("[data-made]").forEach(btn=>btn.onclick=e=>{
+     e.stopPropagation();const made=btn.dataset.made==="1",chain=chainId();state.pendingChain=chain;
+     state.events.push(createEvent("shot",{playerId:selected,made,three,x,y,
+       rimZone:rimZone(x,y,state.offenseRight),fastBreak:state.fast,lineup:[...state.active],chainId:chain},state));
+     state.fast=false;clearPendingShot();render();made?promptAssist(selected):promptMissRebound();
+   });
  };
  draw();
 }
@@ -1184,7 +1203,84 @@ function foulSituation(side,foulEvent){
     $("modalBody").append(optional);
   }
 }
-function freeThrowBoard(side,playerId,total,oneAndOne=false){const chain=chainId(),who=side==="us"?roster.find(p=>p.id===playerId)?.name:state.opp,results=Array(total).fill(null);openModal(who+" · Free Throws","");const draw=()=>{const secondLocked=oneAndOne&&results[0]!=="make";$("modalBody").innerHTML='<div class="ft-board">'+results.map((v,i)=>'<div class="ft-row"><b>FT '+(i+1)+'</b><button class="ft-choice make '+(v==="make"?"selected":"")+'" data-ft="'+i+'" data-v="make" '+(i===1&&secondLocked?"disabled":"")+'>MAKE</button><button class="ft-choice miss '+(v==="miss"?"selected":"")+'" data-ft="'+i+'" data-v="miss" '+(i===1&&secondLocked?"disabled":"")+'>MISS</button></div>').join("")+'<button id="recordFT" class="primary ft-submit" '+((oneAndOne&&results[0]==="miss")||results.every(Boolean)?"":"disabled")+'>GOOD TO GO</button></div>';document.querySelectorAll("[data-ft]").forEach(b=>b.onclick=()=>{results[+b.dataset.ft]=b.dataset.v;if(oneAndOne&&+b.dataset.ft===0&&b.dataset.v==="miss")results[1]=null;draw()});$("recordFT").onclick=()=>{closeModal();const actual=oneAndOne&&results[0]==="miss"?results.slice(0,1):results;actual.forEach(v=>{const made=v==="make";if(side==="us")state.events.push(createEvent("free_throw",{playerId,made,lineup:[...state.active],chainId:chain},state));else state.events.push(createEvent("opp_free_throw",{made,lineup:[...state.active],chainId:chain},state))});render();if(actual.at(-1)==="miss"){state.pendingChain=chain;promptMissRebound(side==="opp"?"oppMiss":"ourMiss")}}};draw()}
+function freeThrowBoard(side,playerId,total,oneAndOne=false){
+  const chain=chainId(),who=side==="us"?roster.find(p=>p.id===playerId)?.name:state.opp;
+  const results=Array(total).fill(null),resultLineups=Array(total).fill(null);
+  let editingSubs=false,benchNow=null;
+  openModal((who||"Team")+" · Free Throws","");
+  const draw=()=>{
+    const secondLocked=oneAndOne&&results[0]!=="make";
+    $("modalBody").innerHTML='<div class="ft-board">'+
+      '<p class="ft-instructions">Mark each free throw as it happens. You can substitute between attempts without losing your selections.</p>'+
+      results.map((v,i)=>'<div class="ft-row"><b>FT '+(i+1)+'</b>'+
+        '<button type="button" class="ft-choice make '+(v==="make"?"selected":"")+'" data-ft="'+i+'" data-v="make" '+(i===1&&secondLocked?"disabled":"")+'>MAKE</button>'+
+        '<button type="button" class="ft-choice miss '+(v==="miss"?"selected":"")+'" data-ft="'+i+'" data-v="miss" '+(i===1&&secondLocked?"disabled":"")+'>MISS</button></div>').join("")+
+      '<button type="button" id="ftSubBtn" class="ft-sub-toggle" aria-expanded="'+editingSubs+'">↔ '+(editingSubs?"Hide Substitutions":"Update Subs Between Free Throws")+'</button>'+
+      '<div id="ftSubEditor"></div>'+
+      '<button type="button" id="recordFT" class="primary ft-submit" '+(editingSubs||!((oneAndOne&&results[0]==="miss")||results.every(Boolean))?"disabled":"")+'>GOOD TO GO</button></div>';
+    document.querySelectorAll("[data-ft]").forEach(b=>b.onclick=()=>{
+      const i=+b.dataset.ft;results[i]=b.dataset.v;
+      // Preserve the on-court five at the time of each attempt, even
+      // when substitutions are made before the next free throw.
+      resultLineups[i]=[...state.active];
+      if(oneAndOne&&i===0&&results[0]==="miss"){results[1]=null;resultLineups[1]=null}
+      draw();
+    });
+    $("ftSubBtn").onclick=()=>{
+      editingSubs=!editingSubs;
+      benchNow=editingSubs?new Set(roster.filter(p=>!state.active.includes(p.id)).map(p=>p.id)):null;
+      draw();
+    };
+    if(editingSubs)renderSubEditor();
+    $("recordFT").onclick=()=>{
+      if(editingSubs)return;
+      closeModal();
+      const actual=oneAndOne&&results[0]==="miss"?results.slice(0,1):results;
+      actual.forEach((v,i)=>{
+        const made=v==="make",lineup=[...(resultLineups[i]||state.active)];
+        if(side==="us")state.events.push(createEvent("free_throw",{playerId,made,lineup,chainId:chain},state));
+        else state.events.push(createEvent("opp_free_throw",{made,lineup,chainId:chain},state));
+      });
+      render();
+      if(actual.at(-1)==="miss"){state.pendingChain=chain;promptMissRebound(side==="opp"?"oppMiss":"ourMiss")}
+    };
+  };
+  const renderSubEditor=()=>{
+    const host=$("ftSubEditor");
+    if(!host||!editingSubs||!benchNow)return;
+    const count=roster.length-benchNow.size;
+    host.innerHTML='<div class="ft-sub-panel"><p><b>Players on the court</b> — check players who are on the bench. Keep exactly five on court.</p>'+
+      '<div class="ft-sub-roster">'+roster.map(p=>{
+        const protectedShooter=side==="us"&&p.id===playerId&&state.active.includes(playerId);
+        return '<label class="ft-sub-player"><input type="checkbox" data-ft-bench="'+esc(p.id)+'" '+
+          (benchNow.has(p.id)?"checked ":"")+(protectedShooter?"disabled ":"")+'/>'+
+          '<span><b>#'+esc(p.num)+' '+esc(p.name)+'</b><small>'+(protectedShooter?"Shooter · stays on court":benchNow.has(p.id)?"Bench":"On court")+'</small></span></label>';
+      }).join("")+'</div>'+
+      '<p id="ftSubCount" class="'+(count===5?"":"ft-sub-error")+'">'+count+' on court · exactly 5 required</p>'+
+      '<div class="ft-sub-actions"><button type="button" id="ftCancelSubs">Cancel Subs</button><button type="button" id="ftConfirmSubs" class="primary" '+(count===5?"":"disabled")+'>Confirm Subs & Return to Free Throws</button></div></div>';
+    host.querySelectorAll("[data-ft-bench]").forEach(cb=>cb.onchange=()=>{
+      if(cb.checked)benchNow.add(cb.dataset.ftBench);
+      else benchNow.delete(cb.dataset.ftBench);
+      renderSubEditor();
+    });
+    $("ftCancelSubs").onclick=()=>{editingSubs=false;benchNow=null;draw()};
+    $("ftConfirmSubs").onclick=()=>{
+      const next=roster.filter(p=>!benchNow.has(p.id)).map(p=>p.id);
+      if(next.length!==5||side==="us"&&!next.includes(playerId))return;
+      const prior=[...state.active];
+      if(prior.some(id=>!next.includes(id))){
+        accrue();
+        state.active=next;
+        state.events.push(createEvent("lineup",{players:[...next],from:prior,lineup:[...next]},state));
+        if(state.running)state.lastTick=Date.now();
+        save(true);
+      }
+      editingSubs=false;benchNow=null;
+      draw();render();
+    };
+  };
+  draw();
+}
 function promptAssist(shooter){const opts=state.active.filter(x=>x!==shooter).map(id=>({label:roster.find(p=>p.id===id).name,value:id}));opts.push({label:"None",value:"none"});modal("Assist?",opts,id=>{if(id!=="none")state.events.push(createEvent("assist",{playerId:id,chainId:state.pendingChain||null},state));state.pendingChain=null;render()})}
 function promptMissRebound(context="ourMiss"){const ours=context!=="oppMiss",opts=state.active.map(id=>({label:roster.find(p=>p.id===id).name,value:id}));opts.push({label:"Opponent",value:"opp"},{label:"Team / Dead Ball",value:"team"},{label:"None",value:"none"});modal("Rebound?",opts,id=>{const kind=ours?"offensive":"defensive";if(id==="opp")state.events.push(createEvent("opp_rebound",{team:"opponent",kind:ours?"defensive":"offensive",lineup:[...state.active],chainId:state.pendingChain||null},state));else if(id==="team")state.events.push(createEvent("team_rebound",{team:"us",kind,chainId:state.pendingChain||null},state));else if(id!=="none")state.events.push(createEvent("rebound",{playerId:id,kind,lineup:[...state.active],chainId:state.pendingChain||null},state));state.pendingChain=null;render()})}
 document.addEventListener("click",e=>{if(e.target.id==="oppMiss"){state.pendingChain=chainId();promptMissRebound("oppMiss")}if(e.target.id==="oppReb"){state.events.push(createEvent("opp_rebound",{team:"opponent",lineup:[...state.active]},state));render()}if(e.target.id==="opp2"||e.target.id==="opp3"){state.events.push(createEvent("opp_score",{points:e.target.id==="opp3"?3:2,lineup:[...state.active]},state));render()}if(e.target.id==="nextPeriod"){stopClock();const d=derive(state.events,roster);if(state.period<(state.periods||4)){state.period++;state.clockMs=(state.periodMinutes||8)*60000;if((state.periods===4&&state.period===3)||(state.periods===2&&state.period===2)){state.offenseRight=!state.offenseRight;if(state.timeoutMode==="half"){state.timeoutsUs=state.timeoutCount;state.timeoutsOpp=state.timeoutCount}}applyDirection();render()}else if(d.us===d.them){state.period++;state.clockMs=(state.otMinutes||3)*60000;state.events.push(createEvent("overtime_start",{number:state.period-(state.periods||4)},state));render()}}});
@@ -1743,7 +1839,7 @@ async function initCloud(){
 }
 initCloud();
 window.addEventListener("online",()=>{if(cloudUser){void syncCloudEvents();if(state.cloudGameId)void pullCloudEvents();}});
-if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui88",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui88-reloaded")){sessionStorage.setItem("ui88-reloaded","1");location.reload()}})}catch(e){}});
+if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{const r=await navigator.serviceWorker.register("./service-worker.js?v=ui89",{updateViaCache:"none"});await r.update();if(r.waiting)r.waiting.postMessage("SKIP_WAITING");r.addEventListener("updatefound",()=>{const w=r.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller)w.postMessage("SKIP_WAITING")})});navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!sessionStorage.getItem("ui89-reloaded")){sessionStorage.setItem("ui89-reloaded","1");location.reload()}})}catch(e){}});
 
 document.querySelectorAll("[data-hc-join-statkeeper]").forEach(b=>b.addEventListener("click",openJoinStatkeeperInvite));
 $("accountBtn").onclick=openSettings;$("shareTeamBtn").onclick=shareTeam;$("liveShareTeamBtn").onclick=shareTeam;$("helperBtn").onclick=inviteHelper;$("liveHelperBtn").onclick=inviteHelper;$("teamMenuBtn").onclick=openSettings;updateCloudStatus();
