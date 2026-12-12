@@ -673,3 +673,64 @@ body:not(.game-active) #shell nav button.active{
 @media(max-width:520px){
   #statsView .hc-stats-share-bar button{width:100%}
 }
+
+/* HC 2026-12 enlarged-shot-and-live-ft-subs */
+/* Shot choice should be readable at arm's length while statkeeping. */
+body.game-active #shotPrompt.overlay{
+  min-width:0;max-width:calc(100% - 16px);max-height:calc(100% - 16px);
+  overflow-y:auto;overscroll-behavior:contain;padding:13px 15px;
+  border:2px solid #71818a;border-radius:13px;
+}
+body.game-active #shotPrompt .shot-head b{font-size:21px;line-height:1.2}
+body.game-active #shotPrompt .shot-head small{font-size:13px;line-height:1.35;color:#d0dce0}
+body.game-active #shotPrompt .shot-close{font-size:29px;min-width:40px;min-height:40px}
+body.game-active #shotPrompt .hc-shot-value{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 7px}
+body.game-active #shotPrompt .hc-shot-current{font-size:clamp(20px,2.1vw,27px);font-weight:950;letter-spacing:.025em;line-height:1.1;color:#fff}
+body.game-active #shotPrompt .hc-shot-current.is-three{color:#94ffb9}
+body.game-active #shotPrompt .hc-shot-toggle{display:flex;gap:5px;flex-shrink:0}
+body.game-active #shotPrompt .hc-shot-toggle button{min-width:61px;min-height:46px;padding:5px 8px;border:2px solid #57656d;border-radius:9px;background:#192329;color:#fff;font-size:16px;font-weight:900}
+body.game-active #shotPrompt .hc-shot-toggle button.selected{border-color:#ffaf61;background:#ff861e;color:#102016}
+body.game-active #shotPrompt .shot-player-grid{gap:7px;margin:9px 0}
+body.game-active #shotPrompt .shot-player-grid button{min-height:61px;padding:7px 5px}
+body.game-active #shotPrompt .shot-player-grid b{font-size:19px}
+body.game-active #shotPrompt .shot-player-grid small{font-size:15px}
+body.game-active #shotPrompt .shot-actions button{min-height:63px;font-size:27px}
+body.game-active #shotPrompt .shot-actions button small{font-size:16px}
+body.game-active #shotPrompt .assist-note{font-size:12px}
+@media(max-height:600px) and (orientation:landscape){
+  body.game-active #shotPrompt.overlay{padding:8px 12px}
+  body.game-active #shotPrompt .shot-head b{font-size:19px}
+  body.game-active #shotPrompt .hc-shot-value{padding:5px 0}
+  body.game-active #shotPrompt .hc-shot-current{font-size:20px}
+  body.game-active #shotPrompt .hc-shot-toggle button{min-height:39px;font-size:15px}
+  body.game-active #shotPrompt .shot-player-grid button{min-height:49px;padding:4px}
+  body.game-active #shotPrompt .shot-player-grid b{font-size:16px}
+  body.game-active #shotPrompt .shot-player-grid small{font-size:13px}
+  body.game-active #shotPrompt .shot-actions button{min-height:49px;font-size:22px}
+  body.game-active #shotPrompt .shot-actions button small{font-size:14px}
+}
+/* An inline substitution drawer retains all selected free throws and the shooter. */
+#modal .ft-board .ft-instructions{margin:0 0 5px;color:#d6e6e9;font-size:14px;line-height:1.35}
+#modal .ft-board .ft-row b{font-size:17px}
+#modal .ft-board .ft-choice{min-height:51px;font-size:17px}
+#modal .ft-board .ft-sub-toggle{width:100%;min-height:49px;margin-top:5px;padding:9px;border:2px solid #56878e;background:#132a30;color:#e7fdff;border-radius:10px;font-size:16px;font-weight:900}
+#modal .ft-board .ft-sub-panel{margin-top:4px;padding:12px;border:1px solid #53646c;border-radius:10px;background:#10191e}
+#modal .ft-board .ft-sub-panel>p{margin:0 0 10px;font-size:13px;color:#e0e8ec}
+#modal .ft-board .ft-sub-roster{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#modal .ft-board .ft-sub-player{display:flex;align-items:center;gap:9px;min-width:0;min-height:54px;padding:8px;border:1px solid #586770;border-radius:9px;background:#162127;color:#fff}
+#modal .ft-board .ft-sub-player input{width:20px;height:20px;flex-shrink:0;accent-color:#ff972f}
+#modal .ft-board .ft-sub-player span{min-width:0;display:flex;flex-direction:column;gap:3px}
+#modal .ft-board .ft-sub-player b{font-size:14px;overflow-wrap:anywhere}
+#modal .ft-board .ft-sub-player small{font-size:12px;color:#bdcacf}
+#modal .ft-board .ft-sub-player:has(input:disabled){border-color:#328b63;background:#14251d}
+#modal .ft-board #ftSubCount{margin:9px 0;font-size:14px;font-weight:800;color:#81ecaa}
+#modal .ft-board #ftSubCount.ft-sub-error{color:#ffb27b}
+#modal .ft-board .ft-sub-actions{display:grid;grid-template-columns:1fr 2fr;gap:8px}
+#modal .ft-board .ft-sub-actions button{min-height:47px;padding:7px;font-size:13px;font-weight:800;border-radius:9px}
+#modal .ft-board #ftCancelSubs{border:1px solid #65737b;background:#1a262c;color:#fff}
+#modal .ft-board #ftConfirmSubs:disabled{opacity:.45}
+#modal .ft-board #recordFT{min-height:50px;font-size:18px;font-weight:900}
+@media(max-width:460px){
+  #modal .ft-board .ft-sub-roster{grid-template-columns:1fr}
+  #modal .ft-board .ft-sub-actions{grid-template-columns:1fr}
+}
