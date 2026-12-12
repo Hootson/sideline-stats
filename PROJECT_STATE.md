@@ -1,6 +1,12 @@
 # Bleacher Butt Stats / Sideline Stats — Project State
 
-Last updated: November 11, 2026
+Last updated December 12, 2026
+
+## December 12, 2026 — Hardcourt game access
+
+GitHub Pages deployed `gh-pages` commit `ddf4093e78bd05b8d2328276959cf0ccd233f74a` successfully. The installed Hardcourt app now checks cached statkeeper access before resuming a game. Ended assignments return to team setup, with Switch Account available for invite-only users. Unsynced entries from an ended assignment remain on the device in a separate backup. This build retains the free throw substitution and shot changes from `b2f8433`. No Gridiron or database changes.
+
+Startup and new game checks passed with simulated cloud and DOM responses. Physical iPad verification with a previous invitation remains outstanding.
 
 This file is the durable project-state ledger. Read it before substantial development, deployment, recovery, or architecture work. Update it after meaningful production deployments, known-good baseline changes, major feature completions, architecture changes, database migrations/functions that materially affect the app, or important unresolved issues.
 
